@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5f1">
+  <title>LattEx — Data to LaTeX</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="LattEx home"><span class="brand-mark">L</span> LattEx</a>
+    <span class="topbar-note">A quiet workspace for your data</span>
+  </header>
+
+  <main class="shell">
+    <section class="intro">
+      <p class="eyebrow">DATA, MEET DOCUMENT</p>
+      <h1>From raw rows<br><span>to LaTeX, neatly.</span></h1>
+      <p class="intro-copy">Shape a CSV, JSON array, or text file into an Overleaf-ready document. Review it, refine it, and keep every line editable.</p>
+      <div class="privacy-note"><span aria-hidden="true">◈</span> Your source is processed in memory, never saved or changed.</div>
+    </section>
+
+    <div class="workspace">
+      <section class="card source-card" aria-labelledby="source-heading">
+        <div class="card-heading">
+          <div class="step">01</div>
+          <div><h2 id="source-heading">Bring your data</h2><p>Paste it in or choose a local file.</p></div>
+        </div>
+        <label class="field-label" for="format">Input format</label>
+        <select id="format" class="control">
+          <option value="csv">CSV with a header row</option>
+          <option value="json">JSON array of objects</option>
+          <option value="text">Plain text, one item per line</option>
+        </select>
+        <label class="dropzone" for="file-input">
+          <span class="upload-icon" aria-hidden="true">↑</span>
+          <span><strong>Choose a file</strong> or drop it here</span>
+          <small>CSV, JSON, TXT · up to 5 MB</small>
+          <input id="file-input" type="file" accept=".csv,.json,.txt,.text,text/csv,application/json,text/plain">
+        </label>
+        <div class="or-divider"><span>or paste your data</span></div>
+        <textarea id="source" class="source-input" spellcheck="false" placeholder="name,year,score&#10;Ada,1843,98&#10;Alan,1936,95" aria-label="Raw source data"></textarea>
+        <div id="preview-panel" class="preview-panel" hidden></div>
+        <div class="source-footer">
+          <span id="source-count">No data yet</span>
+          <button id="preview-button" class="button button-secondary" type="button">Verify &amp; preview <span aria-hidden="true">→</span></button>
+        </div>
+        <p id="source-error" class="message error" role="alert" hidden></p>
+      </section>
+
+      <section id="format-card" class="card format-card" aria-labelledby="format-heading">
+        <div class="card-heading">
+          <div class="step">02</div>
+          <div><h2 id="format-heading">Choose what matters</h2><p>Set the pattern and presentation.</p></div>
+        </div>
+        <div id="format-empty" class="empty-state">
+          <span class="empty-icon" aria-hidden="true">⌁</span>
+          <strong>Your verified fields will appear here</strong>
+          <span>Preview your data to start choosing what to include.</span>
+        </div>
+        <div id="format-options" hidden>
+          <div class="option-group">
+            <span class="field-label">Fields to include</span>
+            <div id="field-list" class="field-list"></div>
+          </div>
+          <div class="option-group">
+            <label class="field-label" for="pattern">Find rows containing</label>
+            <div class="pattern-row">
+              <select id="pattern-field" class="control" aria-label="Field to search"></select>
+              <input id="pattern" class="control" type="text" placeholder="A word or phrase">
+            </div>
+            <small class="helper">Matches are literal and case-insensitive.</small>
+          </div>
+          <div class="two-columns">
+            <div>
+              <label class="field-label" for="title">Document title</label>
+              <input id="title" class="control" type="text" value="Formatted Data">
+            </div>
+            <div>
+              <label class="field-label" for="layout">Layout</label>
+              <select id="layout" class="control"><option value="table">Table</option><option value="list">Bullet list</option></select>
+            </div>
+            <div>
+              <label class="field-label" for="orientation">Page orientation</label>
+              <select id="orientation" class="control"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select>
+            </div>
+            <div>
+              <label class="field-label" for="font-size">Font size</label>
+              <select id="font-size" class="control"><option value="10">10 pt</option><option value="11" selected>11 pt</option><option value="12">12 pt</option></select>
+            </div>
+          </div>
+          <div class="option-group">
+            <label class="field-label" for="sort-field">Sort rows</label>
+            <div class="pattern-row">
+              <select id="sort-field" class="control"><option value="">Keep input order</option></select>
+              <select id="sort-direction" class="control" aria-label="Sort order"><option value="asc">A to Z</option><option value="desc">Z to A</option></select>
+            </div>
+          </div>
+          <div class="option-group">
+            <label class="field-label" for="limit">Maximum rows</label>
+            <input id="limit" class="control compact-control" type="number" min="1" max="5000" value="5000">
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card instruction-card">
+      <div class="card-heading">
+        <div class="step">03</div>
+        <div><h2>Make it yours</h2><p>Give plain-language directions to adjust the output.</p></div>
+      </div>
+      <label class="field-label" for="instructions">Additional instructions <span class="optional">OPTIONAL</span></label>
+      <textarea id="instructions" class="instruction-input" placeholder="Set title to: Research summary&#10;Sort by year descending&#10;Include only columns: name, year&#10;Use landscape layout"></textarea>
+      <details class="instruction-help">
+        <summary>Supported instructions</summary>
+        <p>Use one instruction per line: <code>title: My title</code>, <code>sort by field [asc|desc]</code>, <code>limit to 20 rows</code>, <code>include only columns: field1, field2</code>, <code>exclude columns: field</code>, <code>landscape</code> or <code>portrait</code>, <code>font size 10pt</code>, or <code>bullet list</code>/<code>table</code>. Field names must match your data.</p>
+      </details>
+      <div class="generate-row">
+        <p id="generate-message" class="message" role="status"></p>
+        <button id="generate-button" class="button button-primary" type="button" disabled>Generate LaTeX <span aria-hidden="true">↗</span></button>
+      </div>
+    </section>
+
+    <section id="output-card" class="card output-card" aria-labelledby="output-heading" hidden>
+      <div class="output-header">
+        <div class="card-heading">
+          <div class="step">04</div>
+          <div><h2 id="output-heading">Your editable document</h2><p><span id="output-summary">Ready for Overleaf</span> · Edit the LaTeX below or download the .tex file.</p></div>
+        </div>
+        <button id="download-button" class="button button-secondary" type="button"><span aria-hidden="true">↓</span> Download .tex</button>
+      </div>
+      <textarea id="output" class="output-editor" spellcheck="false" aria-label="Editable LaTeX source"></textarea>
+      <p class="editor-hint"><span aria-hidden="true">✳</span> Changes in this editor are yours. Download to open in Overleaf or another LaTeX editor.</p>
+    </section>
+    <footer><span>LattEx</span><span>Source data stays yours. Only export metadata is stored locally in SQLite.</span></footer>
+  </main>
+</body>
+</html>
