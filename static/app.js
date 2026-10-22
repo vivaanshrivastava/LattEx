@@ -15,6 +15,24 @@ const outputEditor = $("#output");
 
 let verifiedHeaders = [];
 let previewIsCurrent = false;
+let orderedFields = [];
+
+function selectedOutputType() {
+  return document.querySelector('input[name="output-type"]:checked')?.value || "";
+}
+
+function updateGenerateAvailability() {
+  const outputType = selectedOutputType();
+  const tableReady = outputType === "table" && orderedFields.length > 0;
+  const graphReady = outputType === "graph"
+    && $("#x-field").value
+    && $("#y-field").value
+    && $("#x-field").value !== $("#y-field").value
+    && $("#y-units").value.trim()
+    && $("#graph-type").value
+    && $("#confirm-points").checked;
+  generateButton.disabled = !previewIsCurrent || !(tableReady || graphReady);
+}
 
 function showError(element, message) {
   element.textContent = message;
@@ -41,7 +59,8 @@ function updateSourceCount() {
 
 function markSourceChanged() {
   previewIsCurrent = false;
-  generateButton.disabled = true;
+  outputCard.hidden = true;
+  updateGenerateAvailability();
   generateMessage.textContent = verifiedHeaders.length
     ? "Source changed — verify and preview it again."
     : "";
@@ -107,28 +126,88 @@ function renderPreview(data) {
   previewPanel.hidden = false;
 }
 
-function populateFieldControls(headers) {
+function renderFieldOrder() {
   const fieldList = $("#field-list");
-  const patternField = $("#pattern-field");
-  const sortField = $("#sort-field");
   fieldList.replaceChildren();
-  patternField.replaceChildren();
-  sortField.replaceChildren(makeOption("", "Keep input order"));
-  for (const field of headers) {
+  for (const field of verifiedHeaders) {
+    const row = document.createElement("div");
+    row.className = "field-order-row";
     const label = document.createElement("label");
     label.className = "field-chip";
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.value = field;
-    checkbox.checked = true;
+    checkbox.checked = orderedFields.includes(field);
     checkbox.setAttribute("aria-label", `Include ${field}`);
+    checkbox.addEventListener("change", () => {
+      orderedFields = checkbox.checked
+        ? [...orderedFields, field]
+        : orderedFields.filter((item) => item !== field);
+      renderFieldOrder();
+      updateGenerateAvailability();
+    });
     const text = document.createElement("span");
     text.textContent = field;
     label.append(checkbox, text);
-    fieldList.append(label);
+    row.append(label);
+    const index = orderedFields.indexOf(field);
+    if (index !== -1) {
+      const order = document.createElement("span");
+      order.className = "field-order-number";
+      order.textContent = String(index + 1);
+      row.append(order);
+      for (const [direction, symbol, accessibleName] of [
+        [-1, "↑", `Move ${field} earlier`],
+        [1, "↓", `Move ${field} later`],
+      ]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "order-button";
+        button.textContent = symbol;
+        button.setAttribute("aria-label", accessibleName);
+        button.disabled = index + direction < 0 || index + direction >= orderedFields.length;
+        button.addEventListener("click", () => {
+          const next = [...orderedFields];
+          [next[index], next[index + direction]] = [next[index + direction], next[index]];
+          orderedFields = next;
+          renderFieldOrder();
+          updateGenerateAvailability();
+        });
+        row.append(button);
+      }
+    } else {
+      const hint = document.createElement("span");
+      hint.className = "field-order-hint";
+      hint.textContent = "Not included";
+      row.append(hint);
+    }
+    fieldList.append(row);
+  }
+}
+
+function populateFieldControls(headers) {
+  const patternField = $("#pattern-field");
+  const sortField = $("#sort-field");
+  const xField = $("#x-field");
+  const yField = $("#y-field");
+  patternField.replaceChildren();
+  sortField.replaceChildren(makeOption("", "Keep input order"));
+  xField.replaceChildren(makeOption("", "Choose a field"));
+  yField.replaceChildren(makeOption("", "Choose a field"));
+  for (const field of headers) {
+    xField.append(makeOption(field, field));
+    yField.append(makeOption(field, field));
     patternField.append(makeOption(field, field));
     sortField.append(makeOption(field, field));
   }
+  orderedFields = [];
+  $("#x-field").value = "";
+  $("#y-field").value = "";
+  $("#y-units").value = "";
+  $("#graph-type").value = "";
+  $("#confirm-points").checked = false;
+  $("#pattern-field").value = headers[0] || "";
+  renderFieldOrder();
 }
 
 async function verifySource() {
@@ -148,9 +227,18 @@ async function verifySource() {
     renderPreview(data);
     formatEmpty.hidden = true;
     formatOptions.hidden = false;
+    const outputType = selectedOutputType();
+    $("#table-options").hidden = outputType !== "table";
+    $("#graph-options").hidden = outputType !== "graph";
+    $("#points-prompt").textContent =
+      `Use verified input data as graph points (${data.row_count.toLocaleString()} rows; up to 5,000 after filters).`;
     previewIsCurrent = true;
-    generateButton.disabled = false;
-    generateMessage.textContent = "Input verified. Choose your format, then generate.";
+    updateGenerateAvailability();
+    generateMessage.textContent = outputType === "table"
+      ? "Input verified. Select columns and arrange their order."
+      : data.headers.length < 2
+        ? "A graph needs at least two distinct fields; use CSV or JSON with separate x/y columns."
+        : "Input verified. Choose both axes, units, graph type, and confirm the data points.";
   } catch (error) {
     previewPanel.hidden = true;
     previewIsCurrent = false;
@@ -162,7 +250,7 @@ async function verifySource() {
 }
 
 function selectedFields() {
-  return [...$("#field-list").querySelectorAll("input:checked")].map((input) => input.value);
+  return [...orderedFields];
 }
 
 async function generate() {
@@ -173,8 +261,18 @@ async function generate() {
     return;
   }
   const fields = selectedFields();
-  if (!fields.length) {
-    generateMessage.textContent = "Select at least one field to include.";
+  const outputType = selectedOutputType();
+  if (!outputType) {
+    generateMessage.textContent = "Choose graph or table first.";
+    return;
+  }
+  if (outputType === "table" && !fields.length) {
+    generateMessage.textContent = "Choose at least one table column.";
+    return;
+  }
+  if (outputType === "graph" && generateButton.disabled) {
+    generateMessage.textContent =
+      "Choose distinct x/y fields, enter y-axis units, select a graph type, and confirm the data points.";
     return;
   }
   setBusy(generateButton, true, "Generating…");
@@ -182,12 +280,17 @@ async function generate() {
     const result = await requestJson("/api/generate", {
       source: sourceInput.value,
       format: formatInput.value,
+      output_type: outputType,
+      confirm_points: $("#confirm-points").checked,
       options: {
         fields,
+        x_field: $("#x-field").value,
+        y_field: $("#y-field").value,
+        y_units: $("#y-units").value,
+        graph_type: $("#graph-type").value,
         pattern: $("#pattern").value,
         pattern_field: $("#pattern-field").value,
         title: $("#title").value,
-        layout: $("#layout").value,
         orientation: $("#orientation").value,
         font_size: Number($("#font-size").value),
         sort_field: $("#sort-field").value,
@@ -208,7 +311,7 @@ async function generate() {
     generateMessage.textContent = error.message;
   } finally {
     setBusy(generateButton, false, "Generate LaTeX ↗");
-    generateButton.disabled = !previewIsCurrent;
+    updateGenerateAvailability();
   }
 }
 
@@ -233,10 +336,50 @@ async function loadFile(file) {
 previewButton.addEventListener("click", verifySource);
 generateButton.addEventListener("click", generate);
 sourceInput.addEventListener("input", markSourceChanged);
+document.querySelectorAll('input[name="output-type"]').forEach((choice) => {
+  choice.addEventListener("change", () => {
+    $("#workflow").hidden = false;
+    outputCard.hidden = true;
+    if (previewIsCurrent) {
+      $("#table-options").hidden = choice.value !== "table";
+      $("#graph-options").hidden = choice.value !== "graph";
+    }
+    generateMessage.textContent = choice.value === "table"
+      ? "Choose the table columns and their order."
+      : "Choose exact axes, y-axis units, a graph type, and confirm the data points.";
+    updateGenerateAvailability();
+  });
+});
+for (const selector of ["#x-field", "#y-field", "#y-units", "#graph-type"]) {
+  $(selector).addEventListener("input", () => {
+    $("#confirm-points").checked = false;
+    updateGenerateAvailability();
+  });
+  $(selector).addEventListener("change", () => {
+    $("#confirm-points").checked = false;
+    updateGenerateAvailability();
+  });
+}
+$("#confirm-points").addEventListener("change", updateGenerateAvailability);
+for (const selector of ["#pattern", "#pattern-field", "#sort-field", "#sort-direction", "#limit"]) {
+  $(selector).addEventListener("input", () => {
+    $("#confirm-points").checked = false;
+    updateGenerateAvailability();
+  });
+  $(selector).addEventListener("change", () => {
+    $("#confirm-points").checked = false;
+    updateGenerateAvailability();
+  });
+}
+$("#instructions").addEventListener("input", () => {
+  $("#confirm-points").checked = false;
+  updateGenerateAvailability();
+});
 $("#file-input").addEventListener("change", (event) => loadFile(event.target.files[0]));
 formatInput.addEventListener("change", () => {
   previewIsCurrent = false;
-  generateButton.disabled = true;
+  $("#confirm-points").checked = false;
+  updateGenerateAvailability();
   if (verifiedHeaders.length) generateMessage.textContent = "Input format changed — verify it again.";
 });
 

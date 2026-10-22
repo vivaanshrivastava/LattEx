@@ -10,6 +10,7 @@ from app import (
     generate_document,
     parse_source,
     query_rows,
+    render_graph_latex,
     render_latex,
 )
 
@@ -118,7 +119,8 @@ class InstructionAndLatexTests(unittest.TestCase):
                 {
                     "source": source,
                     "format": "csv",
-                    "options": {"fields": ["name", "secret"]},
+                    "output_type": "table",
+                    "options": {"fields": ["secret", "name"]},
                 },
                 database,
             )
@@ -134,7 +136,84 @@ class InstructionAndLatexTests(unittest.TestCase):
             )
             self.assertNotIn("never-store-this-source", stored_values)
             self.assertIn("never-store-this-source", result["tex"])
+            self.assertLess(
+                result["tex"].index(r"\textbf{secret}"),
+                result["tex"].index(r"\textbf{name}"),
+            )
             self.assertEqual(result["output_count"], 1)
+
+    def test_generation_requires_explicit_table_or_graph_choice(self):
+        with self.assertRaisesRegex(InputError, "graph or a table first"):
+            generate_document({"source": "name\nAda", "format": "csv"})
+
+    def test_generation_requires_table_columns(self):
+        with self.assertRaisesRegex(InputError, "columns in the order"):
+            generate_document({
+                "source": "name\nAda",
+                "format": "csv",
+                "output_type": "table",
+                "options": {},
+            })
+
+    def test_graph_generation_uses_explicit_axes_units_type_and_input_points(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            result = generate_document(
+                {
+                    "source": "month,temperature\n1,18.5\n2,20\n",
+                    "format": "csv",
+                    "output_type": "graph",
+                    "confirm_points": True,
+                    "options": {
+                        "x_field": "month",
+                        "y_field": "temperature",
+                        "y_units": "°C",
+                        "graph_type": "line",
+                    },
+                },
+                Path(temp_dir) / "graph.sqlite3",
+            )
+        self.assertIn(r"\usepackage{pgfplots}", result["tex"])
+        self.assertIn(r"xlabel={month}", result["tex"])
+        self.assertIn(r"ylabel={temperature (°C)}", result["tex"])
+        self.assertIn(r"\addplot+[thick,mark=*] coordinates {(1,18.5) (2,20)};", result["tex"])
+        self.assertEqual(result["output_count"], 2)
+
+    def test_graph_requires_axes_units_type_and_explicit_data_confirmation(self):
+        base = {
+            "source": "month,temperature\n1,18.5\n",
+            "format": "csv",
+            "output_type": "graph",
+            "options": {
+                "x_field": "month",
+                "y_field": "temperature",
+                "y_units": "°C",
+                "graph_type": "scatter",
+            },
+        }
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with self.assertRaisesRegex(InputError, "Confirm"):
+                generate_document(base, Path(temp_dir) / "first.sqlite3")
+            confirmed = {**base, "confirm_points": True}
+            confirmed["options"] = {**base["options"], "y_units": ""}
+            with self.assertRaisesRegex(InputError, "y-axis units"):
+                generate_document(confirmed, Path(temp_dir) / "second.sqlite3")
+            confirmed["source"] = "month,temperature\n1,not-a-number\n"
+            confirmed["options"] = base["options"]
+            with self.assertRaisesRegex(InputError, "numeric values"):
+                generate_document(confirmed, Path(temp_dir) / "third.sqlite3")
+
+    def test_bar_graph_uses_source_values_as_tick_labels(self):
+        graph = render_graph_latex(
+            "Scores",
+            "team",
+            "score",
+            "points",
+            "bar",
+            [{"team": "A&B", "score": "5"}, {"team": "C", "score": "8"}],
+        )
+        self.assertIn("ybar,bar width=0.7", graph)
+        self.assertIn(r"xticklabels={{A\&B},{C}}", graph)
+        self.assertIn(r"coordinates {(1,5) (2,8)}", graph)
 
 
 if __name__ == "__main__":

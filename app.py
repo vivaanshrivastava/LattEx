@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -101,7 +102,7 @@ def query_rows(
     limit: int = 5000,
 ) -> list[dict[str, str]]:
     if not selected_fields:
-        raise InputError("Select at least one field to include.")
+        raise InputError("Choose one or more fields in the order you want them.")
     if len(set(selected_fields)) != len(selected_fields):
         raise InputError("A field cannot be included more than once.")
     if any(field not in headers for field in selected_fields):
@@ -110,7 +111,7 @@ def query_rows(
         raise InputError("Choose a valid field to search.")
     if sort_field and sort_field not in headers:
         raise InputError("Choose a valid field to sort by.")
-    if sort_direction not in {"asc", "desc"}:
+    if not isinstance(sort_direction, str) or sort_direction not in {"asc", "desc"}:
         raise InputError("Sort direction must be ascending or descending.")
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 5000:
         raise InputError("Row limit must be between 1 and 5,000.")
@@ -216,14 +217,6 @@ def apply_instructions(
             resolved["font_size"] = size
             applied.append(f"Set the font size to {size}pt.")
             continue
-        if re.fullmatch(r"(?:use\s+)?(?:a\s+)?bullet\s+list", line, re.I):
-            resolved["layout"] = "list"
-            applied.append("Changed the output to a bullet list.")
-            continue
-        if re.fullmatch(r"(?:use\s+)?(?:a\s+)?table", line, re.I):
-            resolved["layout"] = "table"
-            applied.append("Changed the output to a table.")
-            continue
         raise InputError(
             f"Could not apply instruction “{line}”. Use one of the supported instructions shown below."
         )
@@ -256,11 +249,11 @@ def render_latex(
     orientation: str = "portrait",
     font_size: int = 11,
 ) -> str:
-    if layout not in {"table", "list"}:
+    if not isinstance(layout, str) or layout not in {"table", "list"}:
         raise InputError("Choose table or bullet list for the output layout.")
-    if orientation not in {"portrait", "landscape"}:
+    if not isinstance(orientation, str) or orientation not in {"portrait", "landscape"}:
         raise InputError("Choose portrait or landscape page orientation.")
-    if font_size not in {10, 11, 12}:
+    if not isinstance(font_size, int) or isinstance(font_size, bool) or font_size not in {10, 11, 12}:
         raise InputError("Choose a font size of 10pt, 11pt, or 12pt.")
 
     geometry = "landscape,margin=0.7in" if orientation == "landscape" else "margin=1in"
@@ -292,6 +285,90 @@ def render_latex(
             lines.append(f"\\item {value}")
         lines.append("\\end{itemize}")
     lines.append("\\end{document}")
+    return "\n".join(lines) + "\n"
+
+
+def _graph_number(value: str, axis: str, field: str) -> str:
+    try:
+        number = Decimal(value.strip())
+    except (InvalidOperation, AttributeError):
+        raise InputError(f"The {axis}-axis field “{field}” must contain numeric values.")
+    if not number.is_finite() or abs(number.adjusted()) > 100:
+        raise InputError(f"The {axis}-axis field “{field}” contains an unsupported numeric value.")
+    return format(number.normalize(), "f")
+
+
+def render_graph_latex(
+    title: str,
+    x_field: str,
+    y_field: str,
+    y_units: str,
+    graph_type: str,
+    rows: list[dict[str, str]],
+    orientation: str = "portrait",
+    font_size: int = 11,
+) -> str:
+    if not isinstance(graph_type, str) or graph_type not in {"line", "scatter", "bar"}:
+        raise InputError("Choose line, scatter, or bar as the graph type.")
+    if not isinstance(y_units, str) or not y_units.strip():
+        raise InputError("Enter the exact y-axis units (or write “unitless”).")
+    if not rows:
+        raise InputError("No data points are available for this graph.")
+    if not isinstance(orientation, str) or orientation not in {"portrait", "landscape"}:
+        raise InputError("Choose portrait or landscape page orientation.")
+    if not isinstance(font_size, int) or isinstance(font_size, bool) or font_size not in {10, 11, 12}:
+        raise InputError("Choose a font size of 10pt, 11pt, or 12pt.")
+
+    coordinates = []
+    ticklabels = []
+    for index, row in enumerate(rows, start=1):
+        y_value = _graph_number(row.get(y_field, ""), "y", y_field)
+        if graph_type == "bar":
+            x_value = str(index)
+            ticklabels.append("{" + _latex_escape(row.get(x_field, "")) + "}")
+        else:
+            x_value = _graph_number(row.get(x_field, ""), "x", x_field)
+        coordinates.append(f"({x_value},{y_value})")
+
+    geometry = "landscape,margin=0.7in" if orientation == "landscape" else "margin=1in"
+    plot_options = {
+        "line": "thick,mark=*",
+        "scatter": "only marks,mark=*",
+        "bar": "ybar,bar width=0.7",
+    }[graph_type]
+    axis_options = [
+        f"xlabel={{{_latex_escape(x_field)}}}",
+        f"ylabel={{{_latex_escape(y_field)} ({_latex_escape(y_units)})}}",
+        "grid=major",
+        "width=\\textwidth",
+        "height=0.65\\textheight",
+    ]
+    if graph_type == "bar":
+        axis_options.extend([
+            "xtick=data",
+            "xticklabels={" + ",".join(ticklabels) + "}",
+            "x tick label style={rotate=30,anchor=east}",
+        ])
+    lines = [
+        f"\\documentclass[{font_size}pt]{{article}}",
+        f"\\usepackage[{geometry}]{{geometry}}",
+        "\\usepackage[T1]{fontenc}",
+        "\\usepackage{pgfplots}",
+        "\\pgfplotsset{compat=1.18}",
+        "\\begin{document}",
+        f"\\title{{{_latex_escape(title or 'Formatted Data')}}}",
+        "\\maketitle",
+        "\\begin{center}",
+        "\\begin{tikzpicture}",
+        "\\begin{axis}[",
+        "  " + ",\n  ".join(axis_options),
+        "]",
+        f"\\addplot+[{plot_options}] coordinates {{{' '.join(coordinates)}}};",
+        "\\end{axis}",
+        "\\end{tikzpicture}",
+        "\\end{center}",
+        "\\end{document}",
+    ]
     return "\n".join(lines) + "\n"
 
 
@@ -332,21 +409,44 @@ def record_export(tex: str, path: Path | str = DATABASE_PATH) -> int:
 def generate_document(payload: dict[str, Any], database_path: Path | str = DATABASE_PATH) -> dict[str, Any]:
     source = payload.get("source")
     data_format = payload.get("format", "")
+    output_type = payload.get("output_type")
+    if not isinstance(output_type, str) or output_type not in {"table", "graph"}:
+        raise InputError("Choose whether the output should be a graph or a table first.")
     headers, rows = parse_source(source, data_format)
-    options = payload.get("options") or {}
+    options = payload.get("options", {})
     if not isinstance(options, dict):
         raise InputError("Formatting options must be an object.")
     instructions = payload.get("instructions", "")
     if not isinstance(instructions, str):
         raise InputError("Instructions must be text.")
     resolved, applied = apply_instructions(instructions, headers, options)
-    fields = resolved.get("fields", headers)
-    if not isinstance(fields, list) or any(not isinstance(field, str) for field in fields):
-        raise InputError("Choose one or more valid fields.")
     pattern = resolved.get("pattern", "")
     pattern_field = resolved.get("pattern_field", "")
     if not isinstance(pattern, str) or not isinstance(pattern_field, str):
         raise InputError("Search pattern and field must be text.")
+    if output_type == "table":
+        fields = resolved.get("fields", [])
+        if not isinstance(fields, list) or any(not isinstance(field, str) for field in fields):
+            raise InputError("Choose one or more columns in the order you want them.")
+        if not fields:
+            raise InputError("Choose one or more columns in the order you want them.")
+    else:
+        x_field = resolved.get("x_field", "")
+        y_field = resolved.get("y_field", "")
+        if not isinstance(x_field, str) or not isinstance(y_field, str):
+            raise InputError("Choose exact x- and y-axis variables from the verified fields.")
+        if not x_field or x_field not in headers or not y_field or y_field not in headers:
+            raise InputError("Choose exact x- and y-axis variables from the verified fields.")
+        if x_field == y_field:
+            raise InputError("Choose a different field for each graph axis.")
+        if any(instruction in applied for instruction in (
+            "Changed the included fields.", "Removed the requested fields."
+        )):
+            raise InputError("Column include/exclude instructions apply only to table output.")
+        if payload.get("confirm_points") is not True:
+            raise InputError("Confirm that the verified input rows are the graph data points.")
+        fields = [x_field, y_field]
+
     filtered = query_rows(
         headers,
         rows,
@@ -357,14 +457,32 @@ def generate_document(payload: dict[str, Any], database_path: Path | str = DATAB
         resolved.get("sort_direction", "asc"),
         resolved.get("limit", 5000),
     )
-    tex = render_latex(
-        str(resolved.get("title", "Formatted Data")),
-        fields,
-        filtered,
-        resolved.get("layout", "table"),
-        resolved.get("orientation", "portrait"),
-        resolved.get("font_size", 11),
-    )
+    title = str(resolved.get("title", "Formatted Data"))
+    orientation = resolved.get("orientation", "portrait")
+    font_size = resolved.get("font_size", 11)
+    if output_type == "table":
+        tex = render_latex(
+            title, fields, filtered, "table", orientation, font_size
+        )
+    else:
+        y_units = resolved.get("y_units", "")
+        graph_type = resolved.get("graph_type", "")
+        if not isinstance(y_units, str) or not y_units.strip():
+            raise InputError("Enter the exact y-axis units (or write “unitless”).")
+        if not isinstance(graph_type, str) or graph_type not in {"line", "scatter", "bar"}:
+            raise InputError("Choose line, scatter, or bar as the graph type.")
+        if not filtered:
+            raise InputError("No data points are available for this graph.")
+        tex = render_graph_latex(
+            title,
+            x_field,
+            y_field,
+            y_units,
+            graph_type,
+            filtered,
+            orientation,
+            font_size,
+        )
     export_id = record_export(tex, database_path)
     return {
         "tex": tex,

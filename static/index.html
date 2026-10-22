@@ -22,6 +22,16 @@
       <div class="privacy-note"><span aria-hidden="true">◈</span> Your source is processed in memory, never saved or changed.</div>
     </section>
 
+    <section id="choice-card" class="card choice-card" aria-labelledby="choice-heading">
+      <p class="eyebrow">FIRST, YOUR FORMAT</p>
+      <h2 id="choice-heading">Do you want this data as a graph or a table?</h2>
+      <div class="choice-options" role="radiogroup" aria-labelledby="choice-heading">
+        <label class="choice-option"><input type="radio" name="output-type" value="graph"><span class="choice-symbol" aria-hidden="true">⌁</span><span><strong>Graph</strong><small>Choose axes, units, and graph type.</small></span></label>
+        <label class="choice-option"><input type="radio" name="output-type" value="table"><span class="choice-symbol" aria-hidden="true">▤</span><span><strong>Table</strong><small>Choose columns and their order.</small></span></label>
+      </div>
+    </section>
+
+    <div id="workflow" hidden>
     <div class="workspace">
       <section class="card source-card" aria-labelledby="source-heading">
         <div class="card-heading">
@@ -61,9 +71,39 @@
           <span>Preview your data to start choosing what to include.</span>
         </div>
         <div id="format-options" hidden>
-          <div class="option-group">
-            <span class="field-label">Fields to include</span>
-            <div id="field-list" class="field-list"></div>
+          <div id="table-options" hidden>
+            <div class="option-group">
+              <span class="field-label">Columns to include · use arrows to set their order</span>
+              <div id="field-list" class="field-list"></div>
+            </div>
+          </div>
+          <div id="graph-options" hidden>
+            <div class="graph-axes">
+              <div class="option-group">
+                <label class="field-label" for="x-field">Exact x-axis variable</label>
+                <select id="x-field" class="control"><option value="">Choose a field</option></select>
+              </div>
+              <div class="option-group">
+                <label class="field-label" for="y-field">Exact y-axis variable</label>
+                <select id="y-field" class="control"><option value="">Choose a field</option></select>
+              </div>
+              <div class="option-group">
+                <label class="field-label" for="y-units">Y-axis units</label>
+                <input id="y-units" class="control" type="text" placeholder="For example, °C or kg">
+                <small class="helper">Enter the exact unit, or write “unitless”.</small>
+              </div>
+              <div class="option-group">
+                <label class="field-label" for="graph-type">Graph type</label>
+                <select id="graph-type" class="control">
+                  <option value="">Choose a graph type</option>
+                  <option value="line">Line</option>
+                  <option value="scatter">Scatter</option>
+                  <option value="bar">Bar</option>
+                </select>
+              </div>
+            </div>
+            <label class="data-confirm"><input id="confirm-points" type="checkbox"><span id="points-prompt">Use the verified input rows as the graph data points.</span></label>
+            <p class="helper">Graph points come only from the selected x/y fields in your verified data; no axes or values are inferred. Line and scatter require numeric x/y values; bars allow category labels on x.</p>
           </div>
           <div class="option-group">
             <label class="field-label" for="pattern">Find rows containing</label>
@@ -77,10 +117,6 @@
             <div>
               <label class="field-label" for="title">Document title</label>
               <input id="title" class="control" type="text" value="Formatted Data">
-            </div>
-            <div>
-              <label class="field-label" for="layout">Layout</label>
-              <select id="layout" class="control"><option value="table">Table</option><option value="list">Bullet list</option></select>
             </div>
             <div>
               <label class="field-label" for="orientation">Page orientation</label>
@@ -115,7 +151,7 @@
       <textarea id="instructions" class="instruction-input" placeholder="Set title to: Research summary&#10;Sort by year descending&#10;Include only columns: name, year&#10;Use landscape layout"></textarea>
       <details class="instruction-help">
         <summary>Supported instructions</summary>
-        <p>Use one instruction per line: <code>title: My title</code>, <code>sort by field [asc|desc]</code>, <code>limit to 20 rows</code>, <code>include only columns: field1, field2</code>, <code>exclude columns: field</code>, <code>landscape</code> or <code>portrait</code>, <code>font size 10pt</code>, or <code>bullet list</code>/<code>table</code>. Field names must match your data.</p>
+        <p>Use one instruction per line: <code>title: My title</code>, <code>sort by field [asc|desc]</code>, <code>limit to 20 rows</code>, <code>include only columns: field1, field2</code> (table only), <code>landscape</code> or <code>portrait</code>, or <code>font size 10pt</code>. Field names must match your data. The graph/table choice and graph axes, units, and type must be chosen explicitly above.</p>
       </details>
       <div class="generate-row">
         <p id="generate-message" class="message" role="status"></p>
@@ -134,6 +170,7 @@
       <textarea id="output" class="output-editor" spellcheck="false" aria-label="Editable LaTeX source"></textarea>
       <p class="editor-hint"><span aria-hidden="true">✳</span> Changes in this editor are yours. Download to open in Overleaf or another LaTeX editor.</p>
     </section>
+    </div>
     <footer><span>LattEx</span><span>Source data stays yours. Only export metadata is stored locally in SQLite.</span></footer>
   </main>
 </body>

@@ -18,20 +18,20 @@ LATTEX_PORT=8080 LATTEX_DATABASE=./lattex.sqlite3 python3 app.py
 
 ## Use
 
-1. Choose CSV (with headers), a JSON array of objects, or plain text (one item per line). Paste data or select/drop a local file.
-2. Select **Verify & preview**. LattEx validates the input and shows a preview before formatting.
-3. Choose fields, a literal case-insensitive search pattern, document title, layout, orientation, sort order, and row limit.
-4. Optionally add one supported instruction per line:
+1. First choose whether you want a **graph** or a **table**.
+2. Choose CSV (with headers), a JSON array of objects, or plain text (one item per line). Paste data or select/drop a local file, then select **Verify & preview**.
+3. For a **table**, select the columns to include and use the numbered arrows to set their exact order. For a **graph**, explicitly select the x-axis field, y-axis field, y-axis units (enter `unitless` if appropriate), and line/scatter/bar type. Confirm that the rows from the verified input are the data points. Line and scatter graphs require numeric values on both axes; bar graphs accept text category values on the x-axis and numeric values on the y-axis.
+4. Optionally filter rows with a literal case-insensitive search pattern, set the document title, page orientation, font size, sort order, or row limit. Changes to graph filters require confirming the data points again.
+5. Optionally add one supported instruction per line:
    - `title: Research summary`
    - `sort by year descending`
    - `limit to 20 rows`
-   - `include only columns: name, year` or `exclude columns: score`
+   - `include only columns: name, year` or `exclude columns: score` (table output)
    - `landscape` or `portrait`
    - `font size 10pt` (10, 11, or 12 pt)
-   - `bullet list` or `table`
-5. Select **Generate LaTeX**. Edit the generated `.tex` directly in the browser, then download it to open in Overleaf or another LaTeX editor.
+6. Select **Generate LaTeX**. Edit the generated `.tex` directly in the browser, then download it to open in Overleaf or another LaTeX editor.
 
-The output is standard LaTeX using `article`, `geometry`, `fontenc`, and `longtable`. Values are escaped for LaTeX special characters.
+Table output uses `article`, `geometry`, `fontenc`, and `longtable`; graph output uses `pgfplots`. Values are escaped for LaTeX special characters.
 
 ## Data handling
 
