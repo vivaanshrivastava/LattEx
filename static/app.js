@@ -291,8 +291,6 @@ async function generate() {
         pattern: $("#pattern").value,
         pattern_field: $("#pattern-field").value,
         title: $("#title").value,
-        orientation: $("#orientation").value,
-        font_size: Number($("#font-size").value),
         sort_field: $("#sort-field").value,
         sort_direction: $("#sort-direction").value,
         limit: Number($("#limit").value),

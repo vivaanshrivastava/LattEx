@@ -84,32 +84,48 @@ class InstructionAndLatexTests(unittest.TestCase):
     def test_instructions_apply_multiple_format_changes(self):
         headers = ["name", "year", "score"]
         options, applied = apply_instructions(
-            "title: Annual results\nsort by year descending\ninclude only columns: name, year\nlandscape\nfont size 10pt",
+            "title: Annual results\nsort by year descending\ninclude only columns: name, year",
             headers,
             {"fields": headers},
         )
         self.assertEqual(options["title"], "Annual results")
         self.assertEqual(options["sort_direction"], "desc")
         self.assertEqual(options["fields"], ["name", "year"])
-        self.assertEqual(options["orientation"], "landscape")
-        self.assertEqual(options["font_size"], 10)
-        self.assertEqual(len(applied), 5)
+        self.assertEqual(len(applied), 3)
 
     def test_unknown_instruction_is_reported(self):
         with self.assertRaisesRegex(InputError, "Could not apply instruction"):
             apply_instructions("make it sparkle", ["name"], {})
 
-    def test_render_escapes_tex_and_outputs_table_or_list(self):
+    def test_render_outputs_only_table_environment_with_booktabs(self):
         table = render_latex(
             "R&D_50%",
             ["name"],
             [{"name": "A&B #1"}],
         )
-        self.assertIn(r"\title{R\&D\_50\%}", table)
+        self.assertTrue(table.startswith(r"\begin{table}"))
+        self.assertTrue(table.rstrip().endswith(r"\end{table}"))
+        self.assertIn(r"\caption{R\&D\_50\%}", table)
         self.assertIn(r"A\&B \#1", table)
-        self.assertIn(r"\begin{longtable}", table)
-        listing = render_latex("Items", ["name"], [{"name": "Ada"}], layout="list")
-        self.assertIn(r"\begin{itemize}", listing)
+        self.assertIn(r"\begin{tabular}{l}", table)
+        self.assertIn(r"\toprule", table)
+        self.assertIn(r"\midrule", table)
+        self.assertIn(r"\bottomrule", table)
+        self.assertIn(r"\caption{R\&D\_50\%}", table)
+        self.assertIn(r"\label{tab:formatted-data}", table)
+        self.assertIn("% requires: booktabs", table)
+        self.assertIn(r"line one\newline{}line two", render_latex(
+            "Text", ["name"], [{"name": "line one\r\nline two"}]
+        ))
+        for forbidden in (
+            r"\documentclass",
+            r"\usepackage",
+            r"\begin{document}",
+            r"\end{document}",
+            r"\begin{longtable}",
+            "```",
+        ):
+            self.assertNotIn(forbidden, table)
 
     def test_export_database_stores_only_generated_document_metadata(self):
         source = "name,secret\nAda,never-store-this-source"
@@ -172,11 +188,31 @@ class InstructionAndLatexTests(unittest.TestCase):
                 },
                 Path(temp_dir) / "graph.sqlite3",
             )
-        self.assertIn(r"\usepackage{pgfplots}", result["tex"])
+        self.assertIn("% requires: pgfplots", result["tex"])
         self.assertIn(r"xlabel={month}", result["tex"])
         self.assertIn(r"ylabel={temperature (°C)}", result["tex"])
         self.assertIn(r"\addplot+[thick,mark=*] coordinates {(1,18.5) (2,20)};", result["tex"])
         self.assertEqual(result["output_count"], 2)
+
+    def test_graph_output_is_only_figure_environment_and_preserves_numeric_text(self):
+        graph = render_graph_latex(
+            "Exact values", "x", "y", "unitless", "scatter",
+            [{"x": "+01.00", "y": "2.5000e+1"}],
+        )
+        self.assertTrue(graph.startswith(r"\begin{figure}"))
+        self.assertTrue(graph.rstrip().endswith(r"\end{figure}"))
+        self.assertIn(r"\addplot+[only marks,mark=*] coordinates {(+01.00,2.5000e+1)};", graph)
+        self.assertIn(r"\caption{Exact values}", graph)
+        self.assertIn(r"\label{fig:formatted-data}", graph)
+        self.assertIn("% requires: pgfplots", graph)
+        for forbidden in (
+            r"\documentclass",
+            r"\usepackage",
+            r"\begin{document}",
+            r"\end{document}",
+            "```",
+        ):
+            self.assertNotIn(forbidden, graph)
 
     def test_graph_requires_axes_units_type_and_explicit_data_confirmation(self):
         base = {

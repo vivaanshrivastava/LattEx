@@ -1,6 +1,6 @@
 # LattEx
 
-LattEx turns CSV, JSON, and plain-text data into editable, Overleaf-ready LaTeX. It runs locally with Python's standard library and a browser-based JavaScript interface—no account, paid API, or third-party service is required.
+LattEx turns CSV, JSON, and plain-text data into editable LaTeX table or graph snippets. It runs locally with Python's standard library and a browser-based JavaScript interface—no account, paid API, or third-party service is required.
 
 ## Run locally
 
@@ -21,17 +21,15 @@ LATTEX_PORT=8080 LATTEX_DATABASE=./lattex.sqlite3 python3 app.py
 1. First choose whether you want a **graph** or a **table**.
 2. Choose CSV (with headers), a JSON array of objects, or plain text (one item per line). Paste data or select/drop a local file, then select **Verify & preview**.
 3. For a **table**, select the columns to include and use the numbered arrows to set their exact order. For a **graph**, explicitly select the x-axis field, y-axis field, y-axis units (enter `unitless` if appropriate), and line/scatter/bar type. Confirm that the rows from the verified input are the data points. Line and scatter graphs require numeric values on both axes; bar graphs accept text category values on the x-axis and numeric values on the y-axis.
-4. Optionally filter rows with a literal case-insensitive search pattern, set the document title, page orientation, font size, sort order, or row limit. Changes to graph filters require confirming the data points again.
+4. Optionally filter rows with a literal case-insensitive search pattern, set the document title, sort order, or row limit. Changes to graph filters require confirming the data points again.
 5. Optionally add one supported instruction per line:
    - `title: Research summary`
    - `sort by year descending`
    - `limit to 20 rows`
    - `include only columns: name, year` or `exclude columns: score` (table output)
-   - `landscape` or `portrait`
-   - `font size 10pt` (10, 11, or 12 pt)
-6. Select **Generate LaTeX**. Edit the generated `.tex` directly in the browser, then download it to open in Overleaf or another LaTeX editor.
+6. Select **Generate LaTeX**. Edit the generated `.tex` snippet directly in the browser, then paste it into an existing Overleaf document with the required package in its preamble.
 
-Table output uses `article`, `geometry`, `fontenc`, and `longtable`; graph output uses `pgfplots`. Values are escaped for LaTeX special characters.
+The generated `.tex` is a snippet only: it contains exactly one `table`/`tabular` or `figure`/`tikzpicture` environment, with no document preamble or explanatory text. Table snippets use `booktabs` rules; graph snippets use `pgfplots`. Each environment starts with a comment naming its required package. Add that package to your Overleaf document preamble. Values are escaped only as required by LaTeX syntax; numeric graph values retain their original text.
 
 ## Data handling
 

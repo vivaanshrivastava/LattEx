@@ -201,22 +201,6 @@ def apply_instructions(
                 raise InputError("The exclude instruction cannot remove every field.")
             applied.append("Removed the requested fields.")
             continue
-        if re.fullmatch(r"(?:use\s+)?landscape(?:\s+layout)?", line, re.I):
-            resolved["orientation"] = "landscape"
-            applied.append("Set the page to landscape.")
-            continue
-        if re.fullmatch(r"(?:use\s+)?portrait(?:\s+layout)?", line, re.I):
-            resolved["orientation"] = "portrait"
-            applied.append("Set the page to portrait.")
-            continue
-        match = re.fullmatch(r"(?:font\s+size|use\s+font\s+size)\s*(?:to|[:=])?\s*(\d+)\s*pt", line, re.I)
-        if match:
-            size = int(match.group(1))
-            if size not in {10, 11, 12}:
-                raise InputError("Font size must be 10pt, 11pt, or 12pt.")
-            resolved["font_size"] = size
-            applied.append(f"Set the font size to {size}pt.")
-            continue
         raise InputError(
             f"Could not apply instruction “{line}”. Use one of the supported instructions shown below."
         )
@@ -224,10 +208,11 @@ def apply_instructions(
 
 
 def _latex_escape(value: Any) -> str:
+    value = str(value).replace("\r\n", "\n")
     replacements = {
         "\\": r"\textbackslash{}",
-        "\n": r"\space{}",
-        "\r": r"\space{}",
+        "\n": r"\newline{}",
+        "\r": r"\newline{}",
         "&": r"\&",
         "%": r"\%",
         "$": r"\$",
@@ -238,53 +223,28 @@ def _latex_escape(value: Any) -> str:
         "~": r"\textasciitilde{}",
         "^": r"\textasciicircum{}",
     }
-    return "".join(replacements.get(character, character) for character in str(value))
+    return "".join(replacements.get(character, character) for character in value)
 
 
 def render_latex(
     title: str,
     headers: list[str],
     rows: list[dict[str, str]],
-    layout: str = "table",
-    orientation: str = "portrait",
-    font_size: int = 11,
 ) -> str:
-    if not isinstance(layout, str) or layout not in {"table", "list"}:
-        raise InputError("Choose table or bullet list for the output layout.")
-    if not isinstance(orientation, str) or orientation not in {"portrait", "landscape"}:
-        raise InputError("Choose portrait or landscape page orientation.")
-    if not isinstance(font_size, int) or isinstance(font_size, bool) or font_size not in {10, 11, 12}:
-        raise InputError("Choose a font size of 10pt, 11pt, or 12pt.")
-
-    geometry = "landscape,margin=0.7in" if orientation == "landscape" else "margin=1in"
     lines = [
-        f"\\documentclass[{font_size}pt]{{article}}",
-        f"\\usepackage[{geometry}]{{geometry}}",
-        "\\usepackage[T1]{fontenc}",
-        "\\usepackage{longtable}",
-        "\\begin{document}",
-        f"\\title{{{_latex_escape(title or 'Formatted Data')}}}",
-        "\\maketitle",
+        "\\begin{table}",
+        "% requires: booktabs",
+        "\\centering",
+        f"\\caption{{{_latex_escape(title or 'Formatted Data')}}}",
+        "\\label{tab:formatted-data}",
+        "\\begin{tabular}{" + "l" * len(headers) + "}",
+        "\\toprule",
     ]
-    if layout == "table":
-        spec = "|" + "|".join("l" for _ in headers) + "|"
-        lines.extend([f"\\begin{{longtable}}{{{spec}}}", "\\hline"])
-        lines.append(" & ".join(r"\\textbf{" + _latex_escape(field) + "}" for field in headers) + r" \\")
-        lines.append("\\hline")
-        for row in rows:
-            lines.append(" & ".join(_latex_escape(row.get(field, "")) for field in headers) + r" \\")
-            lines.append("\\hline")
-        lines.append("\\end{longtable}")
-    else:
-        lines.append("\\begin{itemize}")
-        for row in rows:
-            value = "; ".join(
-                rf"\textbf{{{_latex_escape(field)}}}: {_latex_escape(row.get(field, ''))}"
-                for field in headers
-            )
-            lines.append(f"\\item {value}")
-        lines.append("\\end{itemize}")
-    lines.append("\\end{document}")
+    lines.append(" & ".join(r"\textbf{" + _latex_escape(field) + "}" for field in headers) + r" \\")
+    lines.append("\\midrule")
+    for row in rows:
+        lines.append(" & ".join(_latex_escape(row.get(field, "")) for field in headers) + r" \\")
+    lines.extend(["\\bottomrule", "\\end{tabular}", "\\end{table}"])
     return "\n".join(lines) + "\n"
 
 
@@ -295,7 +255,7 @@ def _graph_number(value: str, axis: str, field: str) -> str:
         raise InputError(f"The {axis}-axis field “{field}” must contain numeric values.")
     if not number.is_finite() or abs(number.adjusted()) > 100:
         raise InputError(f"The {axis}-axis field “{field}” contains an unsupported numeric value.")
-    return format(number.normalize(), "f")
+    return value
 
 
 def render_graph_latex(
@@ -305,8 +265,6 @@ def render_graph_latex(
     y_units: str,
     graph_type: str,
     rows: list[dict[str, str]],
-    orientation: str = "portrait",
-    font_size: int = 11,
 ) -> str:
     if not isinstance(graph_type, str) or graph_type not in {"line", "scatter", "bar"}:
         raise InputError("Choose line, scatter, or bar as the graph type.")
@@ -314,11 +272,6 @@ def render_graph_latex(
         raise InputError("Enter the exact y-axis units (or write “unitless”).")
     if not rows:
         raise InputError("No data points are available for this graph.")
-    if not isinstance(orientation, str) or orientation not in {"portrait", "landscape"}:
-        raise InputError("Choose portrait or landscape page orientation.")
-    if not isinstance(font_size, int) or isinstance(font_size, bool) or font_size not in {10, 11, 12}:
-        raise InputError("Choose a font size of 10pt, 11pt, or 12pt.")
-
     coordinates = []
     ticklabels = []
     for index, row in enumerate(rows, start=1):
@@ -330,7 +283,6 @@ def render_graph_latex(
             x_value = _graph_number(row.get(x_field, ""), "x", x_field)
         coordinates.append(f"({x_value},{y_value})")
 
-    geometry = "landscape,margin=0.7in" if orientation == "landscape" else "margin=1in"
     plot_options = {
         "line": "thick,mark=*",
         "scatter": "only marks,mark=*",
@@ -340,7 +292,7 @@ def render_graph_latex(
         f"xlabel={{{_latex_escape(x_field)}}}",
         f"ylabel={{{_latex_escape(y_field)} ({_latex_escape(y_units)})}}",
         "grid=major",
-        "width=\\textwidth",
+        "width=0.9\\linewidth",
         "height=0.65\\textheight",
     ]
     if graph_type == "bar":
@@ -350,15 +302,9 @@ def render_graph_latex(
             "x tick label style={rotate=30,anchor=east}",
         ])
     lines = [
-        f"\\documentclass[{font_size}pt]{{article}}",
-        f"\\usepackage[{geometry}]{{geometry}}",
-        "\\usepackage[T1]{fontenc}",
-        "\\usepackage{pgfplots}",
-        "\\pgfplotsset{compat=1.18}",
-        "\\begin{document}",
-        f"\\title{{{_latex_escape(title or 'Formatted Data')}}}",
-        "\\maketitle",
-        "\\begin{center}",
+        "\\begin{figure}",
+        "% requires: pgfplots",
+        "\\centering",
         "\\begin{tikzpicture}",
         "\\begin{axis}[",
         "  " + ",\n  ".join(axis_options),
@@ -366,8 +312,9 @@ def render_graph_latex(
         f"\\addplot+[{plot_options}] coordinates {{{' '.join(coordinates)}}};",
         "\\end{axis}",
         "\\end{tikzpicture}",
-        "\\end{center}",
-        "\\end{document}",
+        f"\\caption{{{_latex_escape(title or 'Formatted Data')}}}",
+        "\\label{fig:formatted-data}",
+        "\\end{figure}",
     ]
     return "\n".join(lines) + "\n"
 
@@ -458,12 +405,8 @@ def generate_document(payload: dict[str, Any], database_path: Path | str = DATAB
         resolved.get("limit", 5000),
     )
     title = str(resolved.get("title", "Formatted Data"))
-    orientation = resolved.get("orientation", "portrait")
-    font_size = resolved.get("font_size", 11)
     if output_type == "table":
-        tex = render_latex(
-            title, fields, filtered, "table", orientation, font_size
-        )
+        tex = render_latex(title, fields, filtered)
     else:
         y_units = resolved.get("y_units", "")
         graph_type = resolved.get("graph_type", "")
@@ -480,8 +423,6 @@ def generate_document(payload: dict[str, Any], database_path: Path | str = DATAB
             y_units,
             graph_type,
             filtered,
-            orientation,
-            font_size,
         )
     export_id = record_export(tex, database_path)
     return {

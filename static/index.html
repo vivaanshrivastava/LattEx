@@ -18,7 +18,7 @@
     <section class="intro">
       <p class="eyebrow">DATA, MEET DOCUMENT</p>
       <h1>From raw rows<br><span>to LaTeX, neatly.</span></h1>
-      <p class="intro-copy">Shape a CSV, JSON array, or text file into an Overleaf-ready document. Review it, refine it, and keep every line editable.</p>
+      <p class="intro-copy">Shape a CSV, JSON array, or text file into a LaTeX table or graph snippet. Review it, refine it, and keep every line editable.</p>
       <div class="privacy-note"><span aria-hidden="true">◈</span> Your source is processed in memory, never saved or changed.</div>
     </section>
 
@@ -118,14 +118,6 @@
               <label class="field-label" for="title">Document title</label>
               <input id="title" class="control" type="text" value="Formatted Data">
             </div>
-            <div>
-              <label class="field-label" for="orientation">Page orientation</label>
-              <select id="orientation" class="control"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select>
-            </div>
-            <div>
-              <label class="field-label" for="font-size">Font size</label>
-              <select id="font-size" class="control"><option value="10">10 pt</option><option value="11" selected>11 pt</option><option value="12">12 pt</option></select>
-            </div>
           </div>
           <div class="option-group">
             <label class="field-label" for="sort-field">Sort rows</label>
@@ -148,10 +140,10 @@
         <div><h2>Make it yours</h2><p>Give plain-language directions to adjust the output.</p></div>
       </div>
       <label class="field-label" for="instructions">Additional instructions <span class="optional">OPTIONAL</span></label>
-      <textarea id="instructions" class="instruction-input" placeholder="Set title to: Research summary&#10;Sort by year descending&#10;Include only columns: name, year&#10;Use landscape layout"></textarea>
+      <textarea id="instructions" class="instruction-input" placeholder="Set title to: Research summary&#10;Sort by year descending&#10;Include only columns: name, year"></textarea>
       <details class="instruction-help">
         <summary>Supported instructions</summary>
-        <p>Use one instruction per line: <code>title: My title</code>, <code>sort by field [asc|desc]</code>, <code>limit to 20 rows</code>, <code>include only columns: field1, field2</code> (table only), <code>landscape</code> or <code>portrait</code>, or <code>font size 10pt</code>. Field names must match your data. The graph/table choice and graph axes, units, and type must be chosen explicitly above.</p>
+        <p>Use one instruction per line: <code>title: My title</code>, <code>sort by field [asc|desc]</code>, <code>limit to 20 rows</code>, or <code>include only columns: field1, field2</code> (table only). Field names must match your data. The graph/table choice and graph axes, units, and type must be chosen explicitly above.</p>
       </details>
       <div class="generate-row">
         <p id="generate-message" class="message" role="status"></p>
@@ -163,12 +155,12 @@
       <div class="output-header">
         <div class="card-heading">
           <div class="step">04</div>
-          <div><h2 id="output-heading">Your editable document</h2><p><span id="output-summary">Ready for Overleaf</span> · Edit the LaTeX below or download the .tex file.</p></div>
+          <div><h2 id="output-heading">Your editable snippet</h2><p><span id="output-summary">Ready to paste into Overleaf</span> · Edit the LaTeX below or download the .tex file.</p></div>
         </div>
         <button id="download-button" class="button button-secondary" type="button"><span aria-hidden="true">↓</span> Download .tex</button>
       </div>
       <textarea id="output" class="output-editor" spellcheck="false" aria-label="Editable LaTeX source"></textarea>
-      <p class="editor-hint"><span aria-hidden="true">✳</span> Changes in this editor are yours. Download to open in Overleaf or another LaTeX editor.</p>
+      <p class="editor-hint"><span aria-hidden="true">✳</span> This editable snippet is not a full document. Add the required package comment to your Overleaf preamble.</p>
     </section>
     </div>
     <footer><span>LattEx</span><span>Source data stays yours. Only export metadata is stored locally in SQLite.</span></footer>
