@@ -73,6 +73,16 @@
         <div id="format-options" hidden>
           <div id="table-options" hidden>
             <div class="option-group">
+              <label class="field-label" for="table-size">What table size do you want?</label>
+              <select id="table-size" class="control">
+                <option value="">Choose a size</option>
+                <option value="small">Small</option>
+                <option value="medium">Medium</option>
+                <option value="large">Large</option>
+                <option value="any">Any (use Medium)</option>
+              </select>
+            </div>
+            <div class="option-group">
               <span class="field-label">Columns to include · order them and optionally enter units</span>
               <small class="helper">For numeric columns, enter an explicit siunitx unit command, such as \kilo\gram. Leave blank to omit units.</small>
               <div id="field-list" class="field-list"></div>

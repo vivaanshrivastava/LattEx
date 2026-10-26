@@ -296,10 +296,35 @@ def _number_format(values: list[str]) -> str:
     return spec
 
 
+TABLE_SIZES = {
+    "small": {
+        "font": r"\footnotesize",
+        "tabcolsep": "3pt",
+        "arraystretch": "1.0",
+        "width": r"0.8\textwidth",
+    },
+    "medium": {
+        "font": r"\small",
+        "tabcolsep": "5pt",
+        "arraystretch": "1.1",
+        "width": r"0.9\textwidth",
+    },
+    "large": {
+        "font": r"\normalsize",
+        "tabcolsep": "8pt",
+        "arraystretch": "1.2",
+        "width": r"\textwidth",
+    },
+}
+
+
 def _validate_unit(unit: str, field: str) -> str:
     unit = unit.strip()
     if not unit:
         return ""
+    unit = {"Ω": r"\ohm", "°C": r"\celsius", "%": r"\%"}.get(unit, unit)
+    if unit == r"\%":
+        return unit
     if not _UNIT_PATTERN.fullmatch(unit):
         raise InputError(f"Use a valid siunitx unit expression for “{field}”.")
     commands = re.findall(r"\\([A-Za-z]+)", unit)
@@ -314,7 +339,15 @@ def render_latex(
     rows: list[dict[str, str]],
     units: dict[str, str] | None = None,
     multipage: bool | None = None,
+    table_size: str = "medium",
 ) -> str:
+    if not isinstance(table_size, str):
+        raise InputError("Choose a table size: Small, Medium, Large, or Any.")
+    if table_size == "any":
+        table_size = "medium"
+    if table_size not in TABLE_SIZES:
+        raise InputError("Choose a table size: Small, Medium, Large, or Any.")
+    selected_size = table_size
     if not headers:
         raise InputError("Choose at least one table column.")
     units = units or {}
@@ -330,11 +363,13 @@ def render_latex(
         if unit and kinds[field] == "text":
             raise InputError(f"A unit was provided for “{field}”, but its values are not numeric.")
 
-    long_text = any(
-        kinds[field] == "text"
-        and any(len(row.get(field, "")) >= 45 or "\n" in row.get(field, "") for row in rows)
+    long_text_columns = {
+        field
         for field in headers
-    )
+        if kinds[field] == "text"
+        and any(len(row.get(field, "")) >= 45 or "\n" in row.get(field, "") for row in rows)
+    }
+    long_text = bool(long_text_columns)
     estimated_lines = sum(
         max(
             1,
@@ -353,20 +388,12 @@ def render_latex(
         "tabularx" if use_tabularx else "tabular"
     )
 
-    package_names = ["booktabs", "siunitx"]
-    if use_tabularx:
-        package_names.extend(["array", "tabularx"])
-    elif use_xltabular:
-        package_names.extend(["array", "xltabular"])
-    elif is_multipage:
-        package_names.append("longtable")
-
     column_specs = []
     expanded_columns = 0
     for field in headers:
         if kinds[field] == "numeric":
             spec = f"S[table-format={_number_format([row.get(field, '') for row in rows])}]"
-            column_specs.append("{" + spec + "}" if long_text else spec)
+            column_specs.append("{" + spec + "}")
             expanded_columns += 1
         elif kinds[field] == "uncertainty":
             values = [row.get(field, "") for row in rows]
@@ -385,22 +412,102 @@ def render_latex(
                     uncertainty_values.append("")
             first = f"S[table-format={_number_format(base_values)}]"
             second = f"S[table-format={_number_format(uncertainty_values)}]"
-            if long_text:
-                first, second = "{" + first + "}", "{" + second + "}"
+            first, second = "{" + first + "}", "{" + second + "}"
             column_specs.extend([first + r"@{\,\(\pm\)\,}" + second])
             expanded_columns += 2
-        elif long_text:
+        elif field in long_text_columns:
             column_specs.append(r">{\raggedright\arraybackslash}X")
             expanded_columns += 1
         else:
             column_specs.append("l")
             expanded_columns += 1
 
+    size_order = ["large", "medium", "small"]
+
+    def estimated_table_width(size_name: str) -> float:
+        font_points = {"large": 10.0, "medium": 9.0, "small": 8.0}[size_name]
+        fixed_width = len(headers) * float(TABLE_SIZES[size_name]["tabcolsep"][:-2]) * 2
+        for field in headers:
+            if field in long_text_columns:
+                continue
+            if kinds[field] in {"numeric", "uncertainty"}:
+                values = [row.get(field, "") for row in rows]
+                if kinds[field] == "numeric":
+                    char_count = max(
+                        len(_number_format(values)),
+                        max((len(value) for value in values), default=0),
+                    )
+                else:
+                    char_count = max(
+                        len(_number_format([value.strip().split("±")[0].split("+/-")[0] for value in values])),
+                        len(_number_format([value.strip().split("±")[-1].split("+/-")[-1] for value in values])),
+                        max((len(value) for value in values), default=0),
+                    ) + 4
+                if column_units[field]:
+                    unit_text = re.sub(r"\\[A-Za-z]+", "x", column_units[field])
+                    char_count = max(char_count, len(unit_text) + 2)
+            else:
+                header_lines = []
+                current_line = []
+                for word in field.split():
+                    candidate = " ".join([*current_line, word])
+                    if current_line and len(candidate) > 14:
+                        header_lines.append(" ".join(current_line))
+                        current_line = [word]
+                    else:
+                        current_line.append(word)
+                if current_line:
+                    header_lines.append(" ".join(current_line))
+                char_count = max(
+                    max(map(len, header_lines), default=len(field)),
+                    *(len(_latex_escape(row.get(field, ""))) for row in rows),
+                )
+            fixed_width += char_count * font_points * 0.5
+        available_width = 345 * {"large": 1.0, "medium": 0.9, "small": 0.8}[size_name]
+        return fixed_width - available_width
+
+    chosen_index = size_order.index(selected_size)
+    while chosen_index < len(size_order) - 1 and estimated_table_width(size_order[chosen_index]) > 0:
+        chosen_index += 1
+    table_size = size_order[chosen_index]
+    size = TABLE_SIZES[table_size]
+    needs_resizebox = False
+    if estimated_table_width(table_size) > 0:
+        if all(kind in {"numeric", "uncertainty"} for kind in kinds.values()) and not is_multipage:
+            needs_resizebox = True
+        else:
+            raise InputError(
+                "These columns do not fit at Small size. Remove columns or shorten text values and try again."
+            )
+
+    package_names = ["booktabs", "siunitx"]
+    if use_tabularx:
+        package_names.extend(["array", "tabularx"])
+    elif use_xltabular:
+        package_names.extend(["array", "xltabular"])
+    elif is_multipage:
+        package_names.append("longtable")
+    if needs_resizebox:
+        package_names.append("graphicx")
+
     def header_cell(field: str) -> str:
-        content = _latex_escape(field)
+        header_lines = []
+        current_line = []
+        for word in field.split():
+            candidate = " ".join([*current_line, word])
+            if current_line and len(candidate) > 14:
+                header_lines.append(" ".join(current_line))
+                current_line = [word]
+            else:
+                current_line.append(word)
+        if current_line:
+            header_lines.append(" ".join(current_line))
+        content = r"\\".join(_latex_escape(line) for line in header_lines) or _latex_escape(field)
         unit = column_units[field]
         if unit:
-            content += rf" (\si{{{unit}}})"
+            unit_content = r"\%" if unit == r"\%" else rf"(\si{{{unit}}})"
+            content += r"\\" + unit_content
+        content = rf"\shortstack{{{content}}}"
         content = r"\textbf{" + content + "}"
         if kinds[field] == "uncertainty":
             return rf"\multicolumn{{2}}{{c}}{{{{{content}}}}}"
@@ -410,15 +517,18 @@ def render_latex(
 
     package_comment = f"% requires: {', '.join(package_names)}"
     if is_multipage:
-        width = r"\textwidth" if use_xltabular else ""
+        width = size["width"] if use_xltabular else ""
         lines = [
+            package_comment,
+            size["font"],
+            rf"\setlength{{\tabcolsep}}{{{size['tabcolsep']}}}",
+            rf"\renewcommand{{\arraystretch}}{{{size['arraystretch']}}}",
             f"\\begin{{{environment}}}{{{width}}}{{{''.join(column_specs)}}}"
             if width else f"\\begin{{{environment}}}{{{''.join(column_specs)}}}"
         ]
-        lines.append(package_comment)
         caption_line = (
             f"\\caption{{{_latex_escape(title or 'Formatted Data')}}}"
-            "\\label{tab:formatted-data}\\\\"
+            "\\label{tab:formatted-data}\\\\[6pt]"
         )
         lines.extend([caption_line, "\\toprule"])
         lines.append(" & ".join(header_cell(field) for field in headers) + r" \\")
@@ -449,24 +559,36 @@ def render_latex(
             lines.append(" & ".join(cells) + r" \\")
         lines.extend(["\\bottomrule", f"\\end{{{environment}}}"])
     else:
-        lines = []
+        lines = [package_comment]
         if environment == "tabularx":
             lines.extend([
                 "\\begin{table}",
-                package_comment,
                 "\\centering",
+                size["font"],
+                rf"\setlength{{\tabcolsep}}{{{size['tabcolsep']}}}",
+                rf"\renewcommand{{\arraystretch}}{{{size['arraystretch']}}}",
                 f"\\caption{{{_latex_escape(title or 'Formatted Data')}}}",
                 "\\label{tab:formatted-data}",
-                f"\\begin{{tabularx}}{{\\textwidth}}{{{''.join(column_specs)}}}",
+                r"\vspace{6pt}",
+                f"\\begin{{tabularx}}{{{size['width']}}}{{{''.join(column_specs)}}}",
             ])
         else:
             lines.extend([
                 "\\begin{table}",
-                package_comment,
                 "\\centering",
+                size["font"],
+                rf"\setlength{{\tabcolsep}}{{{size['tabcolsep']}}}",
+                rf"\renewcommand{{\arraystretch}}{{{size['arraystretch']}}}",
                 f"\\caption{{{_latex_escape(title or 'Formatted Data')}}}",
                 "\\label{tab:formatted-data}",
-                f"\\begin{{tabular}}{{{''.join(column_specs)}}}",
+                r"\vspace{6pt}",
+                (
+                    r"\resizebox{\textwidth}{!}{%"
+                    + "\n"
+                    + f"\\begin{{tabular}}{{{''.join(column_specs)}}}"
+                    if needs_resizebox
+                    else f"\\begin{{tabular}}{{{''.join(column_specs)}}}"
+                ),
             ])
         lines.append("\\toprule")
         lines.append(" & ".join(header_cell(field) for field in headers) + r" \\")
@@ -488,7 +610,10 @@ def render_latex(
                 else:
                     cells.append(_latex_escape(value))
             lines.append(" & ".join(cells) + r" \\")
-        lines.extend(["\\bottomrule", f"\\end{{{environment}}}", "\\end{table}"])
+        lines.extend(["\\bottomrule", f"\\end{{{environment}}}"])
+        if needs_resizebox:
+            lines.append("}")
+        lines.append("\\end{table}")
     return "\n".join(lines) + "\n"
 
 
@@ -621,6 +746,9 @@ def generate_document(payload: dict[str, Any], database_path: Path | str = DATAB
             raise InputError("Choose one or more columns in the order you want them.")
         if not fields:
             raise InputError("Choose one or more columns in the order you want them.")
+        table_size = resolved.get("table_size", "")
+        if not isinstance(table_size, str) or table_size not in {*TABLE_SIZES, "any"}:
+            raise InputError("Choose a table size: Small, Medium, Large, or Any.")
     else:
         x_field = resolved.get("x_field", "")
         y_field = resolved.get("y_field", "")
@@ -650,7 +778,13 @@ def generate_document(payload: dict[str, Any], database_path: Path | str = DATAB
     )
     title = str(resolved.get("title", "Formatted Data"))
     if output_type == "table":
-        tex = render_latex(title, fields, filtered, resolved.get("units", {}))
+        tex = render_latex(
+            title,
+            fields,
+            filtered,
+            resolved.get("units", {}),
+            table_size=table_size,
+        )
     else:
         y_units = resolved.get("y_units", "")
         graph_type = resolved.get("graph_type", "")

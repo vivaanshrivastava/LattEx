@@ -103,7 +103,8 @@ class InstructionAndLatexTests(unittest.TestCase):
             ["name"],
             [{"name": "A&B #1"}],
         )
-        self.assertTrue(table.startswith(r"\begin{table}"))
+        self.assertTrue(table.startswith("% requires: booktabs"))
+        self.assertIn(r"\begin{table}", table)
         self.assertTrue(table.rstrip().endswith(r"\end{table}"))
         self.assertIn(r"\caption{R\&D\_50\%}", table)
         self.assertIn(r"A\&B \#1", table)
@@ -134,8 +135,12 @@ class InstructionAndLatexTests(unittest.TestCase):
             ["Mass", "Temperature"],
             [{"Mass": "1.20", "Temperature": "-10.5"}, {"Mass": "12.34", "Temperature": "2.0"}],
         )
+        self.assertIn(r"\small", table)
+        self.assertIn(r"\setlength{\tabcolsep}{5pt}", table)
+        self.assertIn(r"\renewcommand{\arraystretch}{1.1}", table)
+        self.assertIn(r"\vspace{6pt}", table)
         self.assertIn(
-            r"\begin{tabular}{S[table-format=2.2]S[table-format=+2.1]}",
+            r"\begin{tabular}{{S[table-format=2.2]}{S[table-format=+2.1]}}",
             table,
         )
         self.assertNotIn("tabularx", table)
@@ -143,6 +148,66 @@ class InstructionAndLatexTests(unittest.TestCase):
         self.assertIn("-10.5", table)
         self.assertNotIn("|", table)
         self.assertNotIn(r"\hline", table)
+
+    def test_table_size_metrics_and_tabularx_widths(self):
+        expected = {
+            "small": (r"\footnotesize", "3pt", "1.0", r"\begin{tabularx}{0.8\textwidth}"),
+            "medium": (r"\small", "5pt", "1.1", r"\begin{tabularx}{0.9\textwidth}"),
+            "large": (r"\normalsize", "8pt", "1.2", r"\begin{tabularx}{\textwidth}"),
+        }
+        rows = [{"Notes": "A long description that is deliberately wide enough to wrap."}]
+        for table_size, (font, colsep, stretch, width) in expected.items():
+            with self.subTest(table_size=table_size):
+                table = render_latex("Notes", ["Notes"], rows, table_size=table_size)
+                self.assertIn(font, table)
+                self.assertIn(rf"\setlength{{\tabcolsep}}{{{colsep}}}", table)
+                self.assertIn(rf"\renewcommand{{\arraystretch}}{{{stretch}}}", table)
+                self.assertIn(width, table)
+                self.assertLess(table.index(font), table.index(r"\caption"))
+                self.assertLess(table.index(r"\centering"), table.index(font))
+                self.assertLess(table.index(r"\caption"), table.index(r"\vspace{6pt}"))
+                self.assertLess(table.index(r"\vspace{6pt}"), table.index(r"\begin{tabularx}"))
+        medium = render_latex("Title", ["value"], [{"value": "1"}], table_size="any")
+        self.assertIn(r"\small", medium)
+
+    def test_table_size_required_by_generation_and_any_maps_to_medium(self):
+        base = {
+            "source": "value\n1\n",
+            "format": "csv",
+            "output_type": "table",
+            "options": {"fields": ["value"]},
+        }
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with self.assertRaisesRegex(InputError, "Choose a table size"):
+                generate_document(base, Path(temp_dir) / "missing-size.sqlite3")
+            any_result = generate_document(
+                {**base, "options": {**base["options"], "table_size": "any"}},
+                Path(temp_dir) / "any.sqlite3",
+            )
+            medium_result = generate_document(
+                {**base, "options": {**base["options"], "table_size": "medium"}},
+                Path(temp_dir) / "medium.sqlite3",
+            )
+        self.assertEqual(any_result["tex"], medium_result["tex"])
+
+    def test_invalid_table_size_is_rejected(self):
+        with self.assertRaisesRegex(InputError, "Choose a table size"):
+            render_latex("Title", ["value"], [{"value": "1"}], table_size="extra-large")
+
+    def test_wide_numeric_table_uses_resizebox_only_as_last_resort(self):
+        headers = [f"measurement {index}" for index in range(8)]
+        rows = [{header: "123456789.123456" for header in headers}]
+        table = render_latex("Wide measurements", headers, rows, table_size="small")
+        self.assertIn("% requires: booktabs, siunitx, graphicx", table)
+        self.assertIn(r"\resizebox{\textwidth}{!}{%", table)
+        self.assertIn(r"\end{tabular}", table)
+        self.assertLess(table.index(r"\end{tabular}"), table.index("\n}\n\\end{table}"))
+
+    def test_unfittable_short_text_table_is_rejected_instead_of_overflowing(self):
+        headers = [f"record {index}" for index in range(8)]
+        rows = [{header: "a very long unwrapped identifier" for header in headers}]
+        with self.assertRaisesRegex(InputError, "do not fit at Small size"):
+            render_latex("Wide labels", headers, rows, table_size="small")
 
     def test_uncertainties_use_two_decimal_aligned_s_columns_and_explicit_units(self):
         table = render_latex(
@@ -152,11 +217,12 @@ class InstructionAndLatexTests(unittest.TestCase):
             {"Mass": r"\kilo\gram"},
         )
         self.assertIn(
-            r"\begin{tabular}{S[table-format=2.2]@{\,\(\pm\)\,}S[table-format=1.2]}",
+            r"\begin{tabular}{{S[table-format=2.2]}@{\,\(\pm\)\,}{S[table-format=1.2]}}",
             table,
         )
         self.assertIn(r"\si{\kilo\gram}", table)
         self.assertIn(r"\multicolumn{2}{c}", table)
+        self.assertIn(r"\shortstack{Mass\\(\si{\kilo\gram})}", table)
         self.assertIn("12.34 & 0.56", table)
         self.assertIn("9.10 & 0.20", table)
         self.assertNotIn(r"\si{", render_latex("Mass", ["Mass"], [{"Mass": "2.0"}]))
@@ -164,12 +230,12 @@ class InstructionAndLatexTests(unittest.TestCase):
     def test_short_long_text_uses_tabularx_and_wrapped_columns(self):
         table = render_latex(
             "Notes",
-            ["Description", "Score"],
-            [{"Description": "A sufficiently long description that needs a wrapped flexible width.",
+            ["ID", "Description", "Score"],
+            [{"ID": "A1", "Description": "A sufficiently long description that needs a wrapped flexible width.",
               "Score": "12.5"}],
         )
-        self.assertIn(r"\begin{tabularx}{\textwidth}", table)
-        self.assertIn(r">{\raggedright\arraybackslash}X", table)
+        self.assertIn(r"\begin{tabularx}{0.9\textwidth}", table)
+        self.assertIn(r"l>{\raggedright\arraybackslash}X{S[table-format=2.1]}", table)
         self.assertIn(r"{S[table-format=2.1]}", table)
         self.assertIn("% requires: booktabs, siunitx, array, tabularx", table)
         self.assertNotIn("|", table)
@@ -177,8 +243,12 @@ class InstructionAndLatexTests(unittest.TestCase):
 
     def test_long_numeric_table_uses_longtable_without_float_and_repeated_headers(self):
         rows = [{"value": str(index)} for index in range(50)]
-        table = render_latex("Long numeric table", ["value"], rows)
-        self.assertTrue(table.startswith(r"\begin{longtable}"))
+        table = render_latex("Long numeric table", ["value"], rows, table_size="large")
+        self.assertTrue(table.startswith("% requires: booktabs, siunitx, longtable"))
+        self.assertIn(r"\begin{longtable}", table)
+        self.assertIn(r"\normalsize", table)
+        self.assertIn(r"\setlength{\tabcolsep}{8pt}", table)
+        self.assertIn(r"\renewcommand{\arraystretch}{1.2}", table)
         self.assertIn("% requires: booktabs, siunitx, longtable", table)
         self.assertIn(r"\endfirsthead", table)
         self.assertIn(r"\endhead", table)
@@ -194,7 +264,8 @@ class InstructionAndLatexTests(unittest.TestCase):
             for index in range(50)
         ]
         table = render_latex("Long notes", ["description"], rows)
-        self.assertTrue(table.startswith(r"\begin{xltabular}{\textwidth}"))
+        self.assertTrue(table.startswith("% requires: booktabs, siunitx, array, xltabular"))
+        self.assertIn(r"\begin{xltabular}{0.9\textwidth}", table)
         self.assertIn("% requires: booktabs, siunitx, array, xltabular", table)
         self.assertIn(r">{\raggedright\arraybackslash}X", table)
         self.assertIn(r"\endfirsthead", table)
@@ -217,11 +288,15 @@ class InstructionAndLatexTests(unittest.TestCase):
                     "source": "Mass\n2.5\n",
                     "format": "csv",
                     "output_type": "table",
-                    "options": {"fields": ["Mass"], "units": {"Mass": r"\kilo\gram"}},
+                    "options": {
+                        "fields": ["Mass"],
+                        "units": {"Mass": r"\kilo\gram"},
+                        "table_size": "small",
+                    },
                 },
                 Path(temp_dir) / "units.sqlite3",
             )
-        self.assertIn(r"Mass (\si{\kilo\gram})", result["tex"])
+        self.assertIn(r"Mass\\(\si{\kilo\gram})", result["tex"])
 
     def test_export_database_stores_only_generated_document_metadata(self):
         source = "name,secret\nAda,never-store-this-source"
@@ -232,7 +307,7 @@ class InstructionAndLatexTests(unittest.TestCase):
                     "source": source,
                     "format": "csv",
                     "output_type": "table",
-                    "options": {"fields": ["secret", "name"]},
+                    "options": {"fields": ["secret", "name"], "table_size": "medium"},
                 },
                 database,
             )
@@ -249,8 +324,8 @@ class InstructionAndLatexTests(unittest.TestCase):
             self.assertNotIn("never-store-this-source", stored_values)
             self.assertIn("never-store-this-source", result["tex"])
             self.assertLess(
-                result["tex"].index(r"\textbf{secret}"),
-                result["tex"].index(r"\textbf{name}"),
+                result["tex"].index("secret"),
+                result["tex"].index("name"),
             )
             self.assertEqual(result["output_count"], 1)
 

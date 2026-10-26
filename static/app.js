@@ -24,7 +24,9 @@ function selectedOutputType() {
 
 function updateGenerateAvailability() {
   const outputType = selectedOutputType();
-  const tableReady = outputType === "table" && orderedFields.length > 0;
+  const tableReady = outputType === "table"
+    && orderedFields.length > 0
+    && $("#table-size").value;
   const graphReady = outputType === "graph"
     && $("#x-field").value
     && $("#y-field").value
@@ -242,12 +244,15 @@ async function verifySource() {
     const outputType = selectedOutputType();
     $("#table-options").hidden = outputType !== "table";
     $("#graph-options").hidden = outputType !== "graph";
+    if (outputType === "table" && $("#table-size").value) {
+      generateMessage.textContent = "Input verified. Choose the table size and arrange its columns.";
+    }
     $("#points-prompt").textContent =
       `Use verified input data as graph points (${data.row_count.toLocaleString()} rows; up to 5,000 after filters).`;
     previewIsCurrent = true;
     updateGenerateAvailability();
     generateMessage.textContent = outputType === "table"
-      ? "Input verified. Select columns and arrange their order."
+      ? "Input verified. Choose a table size, then select and order columns."
       : data.headers.length < 2
         ? "A graph needs at least two distinct fields; use CSV or JSON with separate x/y columns."
         : "Input verified. Choose both axes, units, graph type, and confirm the data points.";
@@ -282,6 +287,10 @@ async function generate() {
     generateMessage.textContent = "Choose at least one table column.";
     return;
   }
+  if (outputType === "table" && !$("#table-size").value) {
+    generateMessage.textContent = 'Choose Small, Medium, Large, or "Any" before generating.';
+    return;
+  }
   if (outputType === "graph" && generateButton.disabled) {
     generateMessage.textContent =
       "Choose distinct x/y fields, enter y-axis units, select a graph type, and confirm the data points.";
@@ -296,6 +305,7 @@ async function generate() {
       confirm_points: $("#confirm-points").checked,
       options: {
         fields,
+        table_size: $("#table-size").value,
         units: Object.fromEntries(
           orderedFields
             .filter((field) => (tableUnits[field] || "").trim())
@@ -360,10 +370,11 @@ document.querySelectorAll('input[name="output-type"]').forEach((choice) => {
       $("#graph-options").hidden = choice.value !== "graph";
     }
     generateMessage.textContent = choice.value === "table"
-      ? "Choose the table columns and their order."
+      ? "Choose the table size, columns, and their order."
       : "Choose exact axes, y-axis units, a graph type, and confirm the data points.";
     updateGenerateAvailability();
   });
+  $("#table-size").addEventListener("change", updateGenerateAvailability);
 });
 for (const selector of ["#x-field", "#y-field", "#y-units", "#graph-type"]) {
   $(selector).addEventListener("input", () => {
