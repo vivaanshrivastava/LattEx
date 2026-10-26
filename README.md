@@ -29,7 +29,7 @@ LATTEX_PORT=8080 LATTEX_DATABASE=./lattex.sqlite3 python3 app.py
    - `include only columns: name, year` or `exclude columns: score` (table output)
 6. Select **Generate LaTeX**. Edit the generated `.tex` snippet directly in the browser, then paste it into an existing Overleaf document with the required package in its preamble.
 
-The generated `.tex` is a snippet only: it contains exactly one `table`/`tabular` or `figure`/`tikzpicture` environment, with no document preamble or explanatory text. Table snippets use `booktabs` rules; graph snippets use `pgfplots`. Each environment starts with a comment naming its required package. Add that package to your Overleaf document preamble. Values are escaped only as required by LaTeX syntax; numeric graph values retain their original text.
+The generated `.tex` is a snippet only: it contains a `table` or `figure` environment (or a non-floating `longtable`/`xltabular` for multi-page data), with no document preamble or explanatory text. Tables always use `booktabs` rules, never vertical rules or `\hline`. LattEx infers numeric columns from the verified values and uses `siunitx` `S` columns for decimal alignment. If a column contains `±` or `+/-` uncertainties, it uses a pair of aligned `S` columns. Long text uses `tabularx` with wrapped `X` columns; multi-page text tables use `xltabular`, while other multi-page tables use `longtable`. Multi-page layout is selected for 40 or more output rows or when the estimated wrapped table height is at least 48 lines. The table units field is optional and accepts explicit `siunitx` commands (for example, `\kilo\gram`); units are never inferred. Each snippet comments the packages needed in your Overleaf preamble.
 
 ## Data handling
 

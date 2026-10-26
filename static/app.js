@@ -16,6 +16,7 @@ const outputEditor = $("#output");
 let verifiedHeaders = [];
 let previewIsCurrent = false;
 let orderedFields = [];
+let tableUnits = {};
 
 function selectedOutputType() {
   return document.querySelector('input[name="output-type"]:checked')?.value || "";
@@ -175,6 +176,16 @@ function renderFieldOrder() {
         });
         row.append(button);
       }
+      const unit = document.createElement("input");
+      unit.type = "text";
+      unit.className = "unit-input";
+      unit.value = tableUnits[field] || "";
+      unit.placeholder = "Optional SI unit (e.g. \\kilo\\gram)";
+      unit.setAttribute("aria-label", `SI unit for ${field}`);
+      unit.addEventListener("input", () => {
+        tableUnits[field] = unit.value;
+      });
+      row.append(unit);
     } else {
       const hint = document.createElement("span");
       hint.className = "field-order-hint";
@@ -201,6 +212,7 @@ function populateFieldControls(headers) {
     sortField.append(makeOption(field, field));
   }
   orderedFields = [];
+  tableUnits = {};
   $("#x-field").value = "";
   $("#y-field").value = "";
   $("#y-units").value = "";
@@ -284,6 +296,11 @@ async function generate() {
       confirm_points: $("#confirm-points").checked,
       options: {
         fields,
+        units: Object.fromEntries(
+          orderedFields
+            .filter((field) => (tableUnits[field] || "").trim())
+            .map((field) => [field, tableUnits[field].trim()])
+        ),
         x_field: $("#x-field").value,
         y_field: $("#y-field").value,
         y_units: $("#y-units").value,

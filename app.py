@@ -226,25 +226,269 @@ def _latex_escape(value: Any) -> str:
     return "".join(replacements.get(character, character) for character in value)
 
 
+_NUMBER_PATTERN = re.compile(
+    r"[+-]?(?:(?:\d+(?:\.\d*)?)|(?:\.\d+))(?:[eE][+-]?\d+)?\Z"
+)
+_UNCERTAINTY_PATTERN = re.compile(
+    r"([+-]?(?:(?:\d+(?:\.\d*)?)|(?:\.\d+))(?:[eE][+-]?\d+)?)"
+    r"\s*(?:±|\+/-)\s*"
+    r"([+-]?(?:(?:\d+(?:\.\d*)?)|(?:\.\d+))(?:[eE][+-]?\d+)?)\Z"
+)
+_SI_COMMANDS = {
+    "ampere", "arcminute", "arcsecond", "astronomicalunit", "atto", "bar",
+    "becquerel", "candela", "celsius", "centi", "coulomb", "cubed", "cubic",
+    "day", "deca", "deci", "degree", "degreeCelsius", "degreeFahrenheit",
+    "delta", "exa", "farad", "femto", "giga", "gram", "gray",
+    "hecto", "henry", "hertz", "hour", "joule", "katal", "kelvin", "kilo",
+    "kilogram", "kilometre", "liter", "litre", "lumen", "lux", "mega",
+    "metre", "micro", "milli", "minute", "mole", "nano", "neper", "newton",
+    "ohm", "pascal", "percent", "per", "peta", "pico", "planckbar",
+    "radian", "second", "siemens", "sievert", "square", "steradian", "tera",
+    "tesla", "tonne", "volt", "watt", "weber", "yocto", "yotta", "zepto",
+    "zetta", "meter", "kilometer", "liter", "litre", "squared",
+}
+_UNIT_PATTERN = re.compile(r"(?:\\[A-Za-z]+|[*/.^0-9+-]|\s)+\Z")
+
+
+def _parse_decimal_parts(value: str) -> tuple[str, int, int, int] | None:
+    stripped = value.strip()
+    if not _NUMBER_PATTERN.fullmatch(stripped):
+        return None
+    mantissa, marker, exponent = stripped.lower().partition("e")
+    unsigned_mantissa = mantissa.lstrip("+-")
+    integer_part, dot, fractional_part = unsigned_mantissa.partition(".")
+    exponent_digits = len(exponent.lstrip("+-")) if marker else 0
+    return stripped, max(1, len(integer_part)), len(fractional_part) if dot else 0, exponent_digits
+
+
+def _column_kinds(headers: list[str], rows: list[dict[str, str]]) -> dict[str, str]:
+    kinds = {}
+    for header in headers:
+        values = [row.get(header, "") for row in rows]
+        present = [value for value in values if value.strip()]
+        if not present:
+            kinds[header] = "text"
+            continue
+        parsed = [_parse_decimal_parts(value) for value in present]
+        uncertainties = [_UNCERTAINTY_PATTERN.fullmatch(value.strip()) for value in present]
+        if all(part is not None for part in parsed):
+            kinds[header] = "numeric"
+        elif all(part is not None or uncertainty for part, uncertainty in zip(parsed, uncertainties)):
+            kinds[header] = "uncertainty"
+        else:
+            kinds[header] = "text"
+    return kinds
+
+
+def _number_format(values: list[str]) -> str:
+    parsed = [_parse_decimal_parts(value) for value in values if value.strip()]
+    if not parsed:
+        return "1"
+    integer_digits = max(part[1] for part in parsed if part)
+    decimals = max(part[2] for part in parsed if part)
+    exponents = max(part[3] for part in parsed if part)
+    signed = any(value.strip().startswith(("-", "+")) for value in values if value.strip())
+    spec = ("+" if signed else "") + str(integer_digits)
+    if decimals:
+        spec += f".{decimals}"
+    if exponents:
+        spec += f"e{exponents}"
+    return spec
+
+
+def _validate_unit(unit: str, field: str) -> str:
+    unit = unit.strip()
+    if not unit:
+        return ""
+    if not _UNIT_PATTERN.fullmatch(unit):
+        raise InputError(f"Use a valid siunitx unit expression for “{field}”.")
+    commands = re.findall(r"\\([A-Za-z]+)", unit)
+    if not commands or any(command not in _SI_COMMANDS for command in commands):
+        raise InputError(f"Use recognized siunitx unit commands for “{field}”, such as \\kilo\\gram.")
+    return unit
+
+
 def render_latex(
     title: str,
     headers: list[str],
     rows: list[dict[str, str]],
+    units: dict[str, str] | None = None,
+    multipage: bool | None = None,
 ) -> str:
-    lines = [
-        "\\begin{table}",
-        "% requires: booktabs",
-        "\\centering",
-        f"\\caption{{{_latex_escape(title or 'Formatted Data')}}}",
-        "\\label{tab:formatted-data}",
-        "\\begin{tabular}{" + "l" * len(headers) + "}",
-        "\\toprule",
-    ]
-    lines.append(" & ".join(r"\textbf{" + _latex_escape(field) + "}" for field in headers) + r" \\")
-    lines.append("\\midrule")
-    for row in rows:
-        lines.append(" & ".join(_latex_escape(row.get(field, "")) for field in headers) + r" \\")
-    lines.extend(["\\bottomrule", "\\end{tabular}", "\\end{table}"])
+    if not headers:
+        raise InputError("Choose at least one table column.")
+    units = units or {}
+    if not isinstance(units, dict):
+        raise InputError("Table units must be provided as a field-to-unit mapping.")
+    unknown_units = set(units) - set(headers)
+    if unknown_units:
+        raise InputError("Units can only be set for selected table columns.")
+
+    kinds = _column_kinds(headers, rows)
+    column_units = {field: _validate_unit(str(units.get(field, "")), field) for field in headers}
+    for field, unit in column_units.items():
+        if unit and kinds[field] == "text":
+            raise InputError(f"A unit was provided for “{field}”, but its values are not numeric.")
+
+    long_text = any(
+        kinds[field] == "text"
+        and any(len(row.get(field, "")) >= 45 or "\n" in row.get(field, "") for row in rows)
+        for field in headers
+    )
+    estimated_lines = sum(
+        max(
+            1,
+            max(
+                (len(row.get(field, "")) + 59) // 60
+                for field in headers
+                if kinds[field] == "text"
+            ) if long_text else 1,
+        )
+        for row in rows
+    )
+    is_multipage = multipage if multipage is not None else (len(rows) >= 40 or estimated_lines >= 48)
+    use_xltabular = is_multipage and long_text
+    use_tabularx = long_text and not is_multipage
+    environment = "xltabular" if use_xltabular else "longtable" if is_multipage else (
+        "tabularx" if use_tabularx else "tabular"
+    )
+
+    package_names = ["booktabs", "siunitx"]
+    if use_tabularx:
+        package_names.extend(["array", "tabularx"])
+    elif use_xltabular:
+        package_names.extend(["array", "xltabular"])
+    elif is_multipage:
+        package_names.append("longtable")
+
+    column_specs = []
+    expanded_columns = 0
+    for field in headers:
+        if kinds[field] == "numeric":
+            spec = f"S[table-format={_number_format([row.get(field, '') for row in rows])}]"
+            column_specs.append("{" + spec + "}" if long_text else spec)
+            expanded_columns += 1
+        elif kinds[field] == "uncertainty":
+            values = [row.get(field, "") for row in rows]
+            base_values = []
+            uncertainty_values = []
+            for value in values:
+                match = _UNCERTAINTY_PATTERN.fullmatch(value.strip()) if value.strip() else None
+                if match:
+                    base_values.append(match.group(1))
+                    uncertainty_values.append(match.group(2))
+                elif value.strip():
+                    base_values.append(value.strip())
+                    uncertainty_values.append("")
+                else:
+                    base_values.append("")
+                    uncertainty_values.append("")
+            first = f"S[table-format={_number_format(base_values)}]"
+            second = f"S[table-format={_number_format(uncertainty_values)}]"
+            if long_text:
+                first, second = "{" + first + "}", "{" + second + "}"
+            column_specs.extend([first + r"@{\,\(\pm\)\,}" + second])
+            expanded_columns += 2
+        elif long_text:
+            column_specs.append(r">{\raggedright\arraybackslash}X")
+            expanded_columns += 1
+        else:
+            column_specs.append("l")
+            expanded_columns += 1
+
+    def header_cell(field: str) -> str:
+        content = _latex_escape(field)
+        unit = column_units[field]
+        if unit:
+            content += rf" (\si{{{unit}}})"
+        content = r"\textbf{" + content + "}"
+        if kinds[field] == "uncertainty":
+            return rf"\multicolumn{{2}}{{c}}{{{{{content}}}}}"
+        if kinds[field] in {"numeric", "uncertainty"}:
+            return rf"\multicolumn{{1}}{{c}}{{{{{content}}}}}"
+        return content
+
+    package_comment = f"% requires: {', '.join(package_names)}"
+    if is_multipage:
+        width = r"\textwidth" if use_xltabular else ""
+        lines = [
+            f"\\begin{{{environment}}}{{{width}}}{{{''.join(column_specs)}}}"
+            if width else f"\\begin{{{environment}}}{{{''.join(column_specs)}}}"
+        ]
+        lines.append(package_comment)
+        caption_line = (
+            f"\\caption{{{_latex_escape(title or 'Formatted Data')}}}"
+            "\\label{tab:formatted-data}\\\\"
+        )
+        lines.extend([caption_line, "\\toprule"])
+        lines.append(" & ".join(header_cell(field) for field in headers) + r" \\")
+        lines.extend(["\\midrule", "\\endfirsthead"])
+        lines.extend([
+            "\\multicolumn{" + str(expanded_columns) + "}{c}{\\tablename\\ \\thetable{} -- continued from previous page}\\\\",
+            "\\toprule",
+            " & ".join(header_cell(field) for field in headers) + r" \\",
+            "\\midrule",
+            "\\endhead",
+        ])
+        for row in rows:
+            cells = []
+            for field in headers:
+                value = row.get(field, "")
+                if kinds[field] == "numeric":
+                    cells.append(value)
+                elif kinds[field] == "uncertainty":
+                    match = _UNCERTAINTY_PATTERN.fullmatch(value.strip()) if value.strip() else None
+                    if match:
+                        cells.extend([match.group(1), match.group(2)])
+                    elif value.strip():
+                        cells.extend([value.strip(), ""])
+                    else:
+                        cells.extend(["", ""])
+                else:
+                    cells.append(_latex_escape(value))
+            lines.append(" & ".join(cells) + r" \\")
+        lines.extend(["\\bottomrule", f"\\end{{{environment}}}"])
+    else:
+        lines = []
+        if environment == "tabularx":
+            lines.extend([
+                "\\begin{table}",
+                package_comment,
+                "\\centering",
+                f"\\caption{{{_latex_escape(title or 'Formatted Data')}}}",
+                "\\label{tab:formatted-data}",
+                f"\\begin{{tabularx}}{{\\textwidth}}{{{''.join(column_specs)}}}",
+            ])
+        else:
+            lines.extend([
+                "\\begin{table}",
+                package_comment,
+                "\\centering",
+                f"\\caption{{{_latex_escape(title or 'Formatted Data')}}}",
+                "\\label{tab:formatted-data}",
+                f"\\begin{{tabular}}{{{''.join(column_specs)}}}",
+            ])
+        lines.append("\\toprule")
+        lines.append(" & ".join(header_cell(field) for field in headers) + r" \\")
+        lines.append("\\midrule")
+        for row in rows:
+            cells = []
+            for field in headers:
+                value = row.get(field, "")
+                if kinds[field] == "numeric":
+                    cells.append(value)
+                elif kinds[field] == "uncertainty":
+                    match = _UNCERTAINTY_PATTERN.fullmatch(value.strip()) if value.strip() else None
+                    if match:
+                        cells.extend([match.group(1), match.group(2)])
+                    elif value.strip():
+                        cells.extend([value.strip(), ""])
+                    else:
+                        cells.extend(["", ""])
+                else:
+                    cells.append(_latex_escape(value))
+            lines.append(" & ".join(cells) + r" \\")
+        lines.extend(["\\bottomrule", f"\\end{{{environment}}}", "\\end{table}"])
     return "\n".join(lines) + "\n"
 
 
@@ -406,7 +650,7 @@ def generate_document(payload: dict[str, Any], database_path: Path | str = DATAB
     )
     title = str(resolved.get("title", "Formatted Data"))
     if output_type == "table":
-        tex = render_latex(title, fields, filtered)
+        tex = render_latex(title, fields, filtered, resolved.get("units", {}))
     else:
         y_units = resolved.get("y_units", "")
         graph_type = resolved.get("graph_type", "")

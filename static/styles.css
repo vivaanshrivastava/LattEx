@@ -100,6 +100,8 @@ h2 { margin: 1px 0 4px; font-size: 16px; letter-spacing: -.02em; }
 .field-order-hint { color: #a0a79f; font-size: 10px; }
 .order-button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: white; color: var(--green); cursor: pointer; }
 .order-button:disabled { opacity: .35; cursor: default; }
+.unit-input { flex: 1; min-width: 100px; max-width: 220px; height: 28px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px; color: #58655c; font: 10px "DM Mono", monospace; }
+.unit-input::placeholder { color: #a0a79f; }
 .graph-axes { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
 .data-confirm { display: flex; align-items: flex-start; gap: 8px; padding: 10px; border: 1px solid #dce8dc; border-radius: 6px; background: #f7faf6; color: #42624d; font-size: 11px; line-height: 1.45; cursor: pointer; }
 .data-confirm input { margin: 2px 0 0; accent-color: var(--green); }

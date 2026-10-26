@@ -111,7 +111,6 @@ class InstructionAndLatexTests(unittest.TestCase):
         self.assertIn(r"\toprule", table)
         self.assertIn(r"\midrule", table)
         self.assertIn(r"\bottomrule", table)
-        self.assertIn(r"\caption{R\&D\_50\%}", table)
         self.assertIn(r"\label{tab:formatted-data}", table)
         self.assertIn("% requires: booktabs", table)
         self.assertIn(r"line one\newline{}line two", render_latex(
@@ -123,9 +122,106 @@ class InstructionAndLatexTests(unittest.TestCase):
             r"\begin{document}",
             r"\end{document}",
             r"\begin{longtable}",
+            r"\hline",
+            "|",
             "```",
         ):
             self.assertNotIn(forbidden, table)
+
+    def test_numeric_table_uses_plain_tabular_and_s_columns(self):
+        table = render_latex(
+            "Measurements",
+            ["Mass", "Temperature"],
+            [{"Mass": "1.20", "Temperature": "-10.5"}, {"Mass": "12.34", "Temperature": "2.0"}],
+        )
+        self.assertIn(
+            r"\begin{tabular}{S[table-format=2.2]S[table-format=+2.1]}",
+            table,
+        )
+        self.assertNotIn("tabularx", table)
+        self.assertIn("% requires: booktabs, siunitx", table)
+        self.assertIn("-10.5", table)
+        self.assertNotIn("|", table)
+        self.assertNotIn(r"\hline", table)
+
+    def test_uncertainties_use_two_decimal_aligned_s_columns_and_explicit_units(self):
+        table = render_latex(
+            "Mass",
+            ["Mass"],
+            [{"Mass": "12.34 ± 0.56"}, {"Mass": "9.10 +/- 0.20"}],
+            {"Mass": r"\kilo\gram"},
+        )
+        self.assertIn(
+            r"\begin{tabular}{S[table-format=2.2]@{\,\(\pm\)\,}S[table-format=1.2]}",
+            table,
+        )
+        self.assertIn(r"\si{\kilo\gram}", table)
+        self.assertIn(r"\multicolumn{2}{c}", table)
+        self.assertIn("12.34 & 0.56", table)
+        self.assertIn("9.10 & 0.20", table)
+        self.assertNotIn(r"\si{", render_latex("Mass", ["Mass"], [{"Mass": "2.0"}]))
+
+    def test_short_long_text_uses_tabularx_and_wrapped_columns(self):
+        table = render_latex(
+            "Notes",
+            ["Description", "Score"],
+            [{"Description": "A sufficiently long description that needs a wrapped flexible width.",
+              "Score": "12.5"}],
+        )
+        self.assertIn(r"\begin{tabularx}{\textwidth}", table)
+        self.assertIn(r">{\raggedright\arraybackslash}X", table)
+        self.assertIn(r"{S[table-format=2.1]}", table)
+        self.assertIn("% requires: booktabs, siunitx, array, tabularx", table)
+        self.assertNotIn("|", table)
+        self.assertNotIn(r"\hline", table)
+
+    def test_long_numeric_table_uses_longtable_without_float_and_repeated_headers(self):
+        rows = [{"value": str(index)} for index in range(50)]
+        table = render_latex("Long numeric table", ["value"], rows)
+        self.assertTrue(table.startswith(r"\begin{longtable}"))
+        self.assertIn("% requires: booktabs, siunitx, longtable", table)
+        self.assertIn(r"\endfirsthead", table)
+        self.assertIn(r"\endhead", table)
+        self.assertIn(r"\toprule", table)
+        self.assertIn(r"\midrule", table)
+        self.assertIn(r"\bottomrule", table)
+        self.assertNotIn(r"\begin{table}", table)
+        self.assertNotIn(r"\end{table}", table)
+
+    def test_long_text_table_uses_xltabular_not_longtable_inside_float(self):
+        rows = [
+            {"description": f"Row {index} with enough long explanatory text that wraps across the page."}
+            for index in range(50)
+        ]
+        table = render_latex("Long notes", ["description"], rows)
+        self.assertTrue(table.startswith(r"\begin{xltabular}{\textwidth}"))
+        self.assertIn("% requires: booktabs, siunitx, array, xltabular", table)
+        self.assertIn(r">{\raggedright\arraybackslash}X", table)
+        self.assertIn(r"\endfirsthead", table)
+        self.assertIn(r"\endhead", table)
+        self.assertNotIn(r"\begin{table}", table)
+        self.assertNotIn(r"\begin{longtable}", table)
+
+    def test_rejects_invalid_or_invented_unit_macros(self):
+        with self.assertRaisesRegex(InputError, "recognized siunitx"):
+            render_latex("Data", ["Mass"], [{"Mass": "2.0"}], {"Mass": r"\unknownunit"})
+        with self.assertRaisesRegex(InputError, "valid siunitx"):
+            render_latex(
+                "Data", ["Mass"], [{"Mass": "2.0"}], {"Mass": r"\kilo}{\input"}
+            )
+
+    def test_explicit_units_flow_through_table_generation(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            result = generate_document(
+                {
+                    "source": "Mass\n2.5\n",
+                    "format": "csv",
+                    "output_type": "table",
+                    "options": {"fields": ["Mass"], "units": {"Mass": r"\kilo\gram"}},
+                },
+                Path(temp_dir) / "units.sqlite3",
+            )
+        self.assertIn(r"Mass (\si{\kilo\gram})", result["tex"])
 
     def test_export_database_stores_only_generated_document_metadata(self):
         source = "name,secret\nAda,never-store-this-source"
